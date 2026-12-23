@@ -11,6 +11,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -82,6 +90,7 @@ private fun DiagnosticScreen(
     var pidSupport by remember { mutableStateOf("Не проверено") }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) }
 
     fun loadPaired() {
         if (!hasPermission()) { requestPermission(); return }
@@ -224,8 +233,27 @@ private fun DiagnosticScreen(
             item {
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
-                Text("Версия прототипа 0.2.2", color = MaterialTheme.colorScheme.secondary)
+                Text("Версия прототипа 0.3.0", color = MaterialTheme.colorScheme.secondary)
             }
+            item {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Приборная панель") })
+                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Диагностика") })
+                }
+            }
+            if (selectedTab == 0) {
+                item {
+                    DashboardScreen(
+                        connected = connected,
+                        rpm = rpm.toDoubleOrNull(),
+                        speed = speed.toDoubleOrNull(),
+                        coolant = coolant.removeSuffix(" °C").toDoubleOrNull(),
+                        voltage = voltage.removeSuffix("V").trim().toDoubleOrNull(),
+                        load = readings["load"],
+                        throttle = readings["throttle"]
+                    )
+                }
+            } else {
             item {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,6 +356,79 @@ private fun DiagnosticScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    connected: Boolean,
+    rpm: Double?,
+    speed: Double?,
+    coolant: Double?,
+    voltage: Double?,
+    load: Double?,
+    throttle: Double?
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (connected) "СИСТЕМА ПОДКЛЮЧЕНА" else "ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ", color = if (connected) androidx.compose.ui.graphics.Color(0xFF63C78A) else MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
+                Text("Показания обновляются при активном опросе Live", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedGauge("Обороты", rpm, 7000.0, "об/мин", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFFFF7043))
+            AnimatedGauge("Скорость", speed, 220.0, "км/ч", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFF42A5F5))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedGauge("Температура ОЖ", coolant, 130.0, "°C", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFF66BB6A))
+            AnimatedGauge("Напряжение", voltage, 16.0, "В", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFFFFCA28))
+        }
+        Text("Дополнительные показатели", style = MaterialTheme.typography.titleMedium)
+        DashboardMetric("Нагрузка двигателя", load, "%", 100.0)
+        DashboardMetric("Положение дросселя", throttle, "%", 100.0)
+        Text("«—» означает, что ЭБУ пока не передал параметр. Для обновления показаний подключи адаптер и включи Live во вкладке «Диагностика».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
+private fun AnimatedGauge(title: String, value: Double?, maximum: Double, unit: String, modifier: Modifier, accent: androidx.compose.ui.graphics.Color) {
+    val target = ((value ?: 0.0) / maximum).coerceIn(0.0, 1.0).toFloat()
+    val animated = animateFloatAsState(targetValue = target, animationSpec = tween(650), label = title).value
+    Card(modifier) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, minLines = 2)
+            Canvas(Modifier.fillMaxWidth().height(104.dp)) {
+                val stroke = size.minDimension * 0.105f
+                val diameter = size.minDimension - stroke
+                val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                drawArc(color = androidx.compose.ui.graphics.Color(0xFF424750), startAngle = 135f, sweepAngle = 270f, useCenter = false, topLeft = topLeft, size = androidx.compose.ui.geometry.Size(diameter, diameter), style = Stroke(width = stroke, cap = StrokeCap.Round))
+                drawArc(color = accent, startAngle = 135f, sweepAngle = 270f * animated, useCenter = false, topLeft = topLeft, size = androidx.compose.ui.geometry.Size(diameter, diameter), style = Stroke(width = stroke, cap = StrokeCap.Round))
+                val angle = Math.toRadians(135.0 + 270.0 * animated)
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = diameter * 0.34f
+                val end = Offset(center.x + cos(angle).toFloat() * radius, center.y + sin(angle).toFloat() * radius)
+                drawLine(accent, center, end, strokeWidth = stroke * 0.42f, cap = StrokeCap.Round)
+                drawCircle(accent, radius = stroke * 0.65f, center = center)
+            }
+            Text(value?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "—", style = MaterialTheme.typography.headlineSmall)
+            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+        }
+    }
+}
+
+@Composable
+private fun DashboardMetric(title: String, value: Double?, unit: String, maximum: Double) {
+    val progress = animateFloatAsState(((value ?: 0.0) / maximum).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = title).value
+    Card {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Text(value?.let { String.format(java.util.Locale.US, "%.1f %s", it, unit) } ?: "—", style = MaterialTheme.typography.titleMedium)
+            }
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
