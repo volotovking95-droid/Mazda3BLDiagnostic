@@ -258,7 +258,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.3.6", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.3.7", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -492,29 +492,72 @@ private fun DashboardScreen(
     brightness: Float,
     onBrightnessChange: (Float) -> Unit
 ) {
+    val panel = androidx.compose.ui.graphics.Color(0xFF080D14)
+    val muted = androidx.compose.ui.graphics.Color(0xFF8C9AAA)
+    val cyan = androidx.compose.ui.graphics.Color(0xFF55D8F2)
+    val red = androidx.compose.ui.graphics.Color(0xFFFF454D)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = panel),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("MAZDA", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium, letterSpacing = 3.sp)
+                        Text("3 BL  •  INSTRUMENT CLUSTER", color = muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(8.dp).background(if (connected) androidx.compose.ui.graphics.Color(0xFF43D17D) else muted, androidx.compose.foundation.shape.CircleShape))
+                        Text(if (connected) "OBD ONLINE" else "OFFLINE", color = if (connected) androidx.compose.ui.graphics.Color(0xFF43D17D) else muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+                    drawLine(muted.copy(alpha = 0.25f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    ClusterGauge("x1000 r/min", rpm, 7000.0, "об/мин", Modifier.weight(1f), red, brightness, 7)
+                    ClusterGauge("km/h", speed, 220.0, "км/ч", Modifier.weight(1f), cyan, brightness, 220)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClusterReadout("ОХЛАЖД. ЖИДКОСТЬ", coolant?.let { "${it.toInt()}°" } ?: "—", androidx.compose.ui.graphics.Color(0xFFFFA45B), Modifier.weight(1f))
+                    ClusterReadout("НАПРЯЖЕНИЕ", voltage?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "—", androidx.compose.ui.graphics.Color(0xFFFFD166), Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("FUEL", color = muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
+                        Text(fuelLevel?.let { "${it.toInt()}%" } ?: "—", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleLarge)
+                        Box(Modifier.width(116.dp).height(5.dp).background(muted.copy(alpha = 0.22f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp))) {
+                            Box(Modifier.fillMaxWidth(((fuelLevel ?: 0.0) / 100.0).toFloat().coerceIn(0f,1f)).fillMaxHeight().background(cyan, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+                        }
+                    }
+                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("ODOMETER", color = muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
+                        Text(odometer?.let { String.format(java.util.Locale.US, "%,.1f km", it) } ?: "—", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+                    drawLine(muted.copy(alpha = 0.25f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    ClusterSmallValue("НАГРУЗКА", load, "%")
+                    ClusterSmallValue("ДРОССЕЛЬ", throttle, "%")
+                    ClusterSmallValue("ОЖ", coolant, "°C")
+                }
+                Text("Показания поступают из ЭБУ. «—» означает, что параметр пока недоступен.", color = muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
         Card {
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Яркость приборов", style = MaterialTheme.typography.labelLarge)
+                    Text("Яркость приборной панели", style = MaterialTheme.typography.labelLarge)
                     Text("${(brightness * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                 }
                 Slider(value = brightness, onValueChange = onBrightnessChange, valueRange = 0.35f..1.0f)
             }
-        }
-        Card {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (connected) "СИСТЕМА ПОДКЛЮЧЕНА" else "ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ", color = if (connected) androidx.compose.ui.graphics.Color(0xFF63C78A) else MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
-                Text("Показания обновляются при активном опросе Live", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AnimatedGauge("Обороты", rpm, 7000.0, "об/мин", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFFFF7043))
-            AnimatedGauge("Скорость", speed, 220.0, "км/ч", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFF42A5F5))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AnimatedGauge("Температура ОЖ", coolant, 130.0, "°C", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFF66BB6A))
-            AnimatedGauge("Напряжение", voltage, 16.0, "В", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFFFFCA28))
         }
         val coolantWarning = when {
             coolant == null -> null
@@ -536,20 +579,67 @@ private fun DashboardScreen(
                     voltageWarning?.let { Text(it, color = androidx.compose.ui.graphics.Color.White) }
                 }
             }
-        } else if (coolant != null && voltage != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF183B2B))) {
-                Text("Температура и напряжение без критических отклонений", Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB8F0CC))
-            }
         }
-        Text("Топливо и пробег", style = MaterialTheme.typography.titleMedium)
-        DashboardMetric("Уровень топлива", fuelLevel, "%", 100.0)
-        DashboardMetric("Пробег автомобиля", odometer, "км", 500000.0)
-        Text("Дополнительные показатели", style = MaterialTheme.typography.titleMedium)
-        DashboardMetric("Нагрузка двигателя", load, "%", 100.0)
-        DashboardMetric("Положение дросселя", throttle, "%", 100.0)
-        Text("«—» означает, что ЭБУ пока не передал параметр. Для обновления показаний подключи адаптер и включи Live во вкладке «Диагностика».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
     }
 }
+
+@Composable
+private fun ClusterGauge(
+    label: String, value: Double?, maximum: Double, unit: String,
+    modifier: Modifier, accent: androidx.compose.ui.graphics.Color, brightness: Float, divisions: Int
+) {
+    val progress = animateFloatAsState(((value ?: 0.0) / maximum).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(650), label = label).value
+    val shown = androidx.compose.animation.core.animateIntAsState(value?.toInt() ?: 0, animationSpec = tween(500), label = "$label-number").value
+    Column(modifier.graphicsLayer { alpha = brightness }, horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(154.dp)) {
+            val diameter = size.minDimension * 0.91f
+            val stroke = diameter * 0.075f
+            val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f + 4.dp.toPx())
+            val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
+            val center = Offset(size.width / 2f, size.height / 2f + 4.dp.toPx())
+            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(accent.copy(alpha = 0.17f), panelColor(), androidx.compose.ui.graphics.Color.Transparent), center, diameter * 0.62f), diameter * 0.62f, center)
+            drawArc(androidx.compose.ui.graphics.Color(0xFF293541), 135f, 270f, false, topLeft, arcSize, style = Stroke(stroke * 1.15f, cap = StrokeCap.Round))
+            for (i in 0..divisions) {
+                val angle = Math.toRadians(135.0 + 270.0 * i / divisions)
+                val major = i % (if (divisions == 7) 1 else 2) == 0
+                val outer = diameter * 0.49f
+                val inner = diameter * if (major) 0.39f else 0.425f
+                val p1 = Offset(center.x + cos(angle).toFloat() * inner, center.y + sin(angle).toFloat() * inner)
+                val p2 = Offset(center.x + cos(angle).toFloat() * outer, center.y + sin(angle).toFloat() * outer)
+                val redZone = divisions == 7 && i >= 6
+                drawLine(if (redZone) androidx.compose.ui.graphics.Color(0xFFFF454D) else androidx.compose.ui.graphics.Color(0xFFB7C3CE).copy(alpha = 0.82f), p1, p2, if (major) 2.dp.toPx() else 1.dp.toPx(), StrokeCap.Round)
+            }
+            drawArc(accent.copy(alpha = 0.16f), 135f, 270f * progress, false, topLeft, arcSize, style = Stroke(stroke * 2.0f, cap = StrokeCap.Round))
+            drawArc(accent, 135f, 270f * progress, false, topLeft, arcSize, style = Stroke(stroke * 0.48f, cap = StrokeCap.Round))
+            val a = Math.toRadians(135.0 + 270.0 * progress)
+            val tip = Offset(center.x + cos(a).toFloat() * diameter * 0.34f, center.y + sin(a).toFloat() * diameter * 0.34f)
+            drawLine(androidx.compose.ui.graphics.Color(0xFFFFF1D6), center, tip, 2.1.dp.toPx(), StrokeCap.Round)
+            drawCircle(androidx.compose.ui.graphics.Color(0xFF070A0F), 6.dp.toPx(), center)
+            drawCircle(androidx.compose.ui.graphics.Color(0xFFB8C3CE), 3.2.dp.toPx(), center)
+        }
+        Text(if (value == null) "—" else String.format(java.util.Locale.US, "%,d", shown), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.headlineMedium)
+        Text(unit, color = accent, style = MaterialTheme.typography.labelSmall)
+        Text(label.uppercase(), color = androidx.compose.ui.graphics.Color(0xFF8C9AAA), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
+    }
+}
+
+@Composable
+private fun ClusterReadout(title: String, value: String, accent: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier.background(androidx.compose.ui.graphics.Color(0xFF111C27), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = androidx.compose.ui.graphics.Color(0xFF8C9AAA), style = MaterialTheme.typography.labelSmall)
+        Text(value, color = accent, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun ClusterSmallValue(title: String, value: Double?, unit: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, color = androidx.compose.ui.graphics.Color(0xFF8C9AAA), style = MaterialTheme.typography.labelSmall)
+        Text(value?.let { String.format(java.util.Locale.US, "%.0f %s", it, unit) } ?: "—", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private fun panelColor() = androidx.compose.ui.graphics.Color(0xFF101820)
 
 @Composable
 private fun AnimatedGauge(title: String, value: Double?, maximum: Double, unit: String, modifier: Modifier, accent: androidx.compose.ui.graphics.Color) {
