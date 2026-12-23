@@ -102,6 +102,7 @@ private fun DiagnosticScreen(
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var dashboardBrightness by remember { mutableFloatStateOf(1.0f) }
 
     fun loadPaired() {
         if (!hasPermission()) { requestPermission(); return }
@@ -256,7 +257,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.3.4", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.3.5", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -279,7 +280,9 @@ private fun DiagnosticScreen(
                         load = readings["load"],
                         throttle = readings["throttle"],
                         fuelLevel = fuelLevel,
-                        odometer = odometer
+                        odometer = odometer,
+                        brightness = dashboardBrightness,
+                        onBrightnessChange = { dashboardBrightness = it }
                     )
                 }
             } else {
@@ -451,9 +454,20 @@ private fun DashboardScreen(
     load: Double?,
     throttle: Double?,
     fuelLevel: Double?,
-    odometer: Double?
+    odometer: Double?,
+    brightness: Float,
+    onBrightnessChange: (Float) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Яркость приборов", style = MaterialTheme.typography.labelLarge)
+                    Text("${(brightness * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                }
+                Slider(value = brightness, onValueChange = onBrightnessChange, valueRange = 0.35f..1.0f)
+            }
+        }
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (connected) "СИСТЕМА ПОДКЛЮЧЕНА" else "ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ", color = if (connected) androidx.compose.ui.graphics.Color(0xFF63C78A) else MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
@@ -461,12 +475,12 @@ private fun DashboardScreen(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AnimatedGauge("Обороты", rpm, 7000.0, "об/мин", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFFFF7043))
-            AnimatedGauge("Скорость", speed, 220.0, "км/ч", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFF42A5F5))
+            AnimatedGauge("Обороты", rpm, 7000.0, "об/мин", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFFFF7043))
+            AnimatedGauge("Скорость", speed, 220.0, "км/ч", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFF42A5F5))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AnimatedGauge("Температура ОЖ", coolant, 130.0, "°C", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFF66BB6A))
-            AnimatedGauge("Напряжение", voltage, 16.0, "В", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFFFFCA28))
+            AnimatedGauge("Температура ОЖ", coolant, 130.0, "°C", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFF66BB6A))
+            AnimatedGauge("Напряжение", voltage, 16.0, "В", Modifier.weight(1f).graphicsLayer { alpha = brightness }, androidx.compose.ui.graphics.Color(0xFFFFCA28))
         }
         val coolantWarning = when {
             coolant == null -> null
