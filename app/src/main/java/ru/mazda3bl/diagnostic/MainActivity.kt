@@ -1,0 +1,389 @@
+package ru.mazda3bl.diagnostic
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.UUID
+
+private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+class MainActivity : ComponentActivity() {
+    private val requestBluetoothPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
+        val adapter = manager.adapter
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                DiagnosticScreen(
+                    adapter = adapter,
+                    hasPermission = {
+                        android.os.Build.VERSION.SDK_INT < 31 ||
+                            ContextCompat.checkSelfPermission(
+                                this, Manifest.permission.BLUETOOTH_CONNECT
+                            ) == PackageManager.PERMISSION_GRANTED
+                    },
+                    requestPermission = {
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            requestBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticScreen(
+    adapter: BluetoothAdapter?,
+    hasPermission: () -> Boolean,
+    requestPermission: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var devices by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
+    var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
+    var expanded by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Не подключено") }
+    var log by remember { mutableStateOf("Готов к подключению. Выбери ранее сопряжённый ELM327.") }
+    var connected by remember { mutableStateOf(false) }
+    var connecting by remember { mutableStateOf(false) }
+    var rpm by remember { mutableStateOf("--") }
+    var speed by remember { mutableStateOf("--") }
+    var coolant by remember { mutableStateOf("--") }
+    var voltage by remember { mutableStateOf("--") }
+    var readings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var pidSupport by remember { mutableStateOf("Не проверено") }
+    var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
+    var liveJob by remember { mutableStateOf<Job?>(null) }
+
+    fun loadPaired() {
+        if (!hasPermission()) { requestPermission(); return }
+        try {
+            devices = adapter?.bondedDevices?.sortedBy { it.name ?: it.address }?.toList() ?: emptyList()
+            selected = devices.firstOrNull { (it.name ?: "").contains("OBD", true) || (it.name ?: "").contains("ELM", true) }
+                ?: devices.firstOrNull()
+            log = if (devices.isEmpty()) "Нет сопряжённых устройств. Сначала выполни сопряжение в настройках Bluetooth Android." else
+                "Найдено сопряжённых устройств: ${devices.size}."
+        } catch (e: SecurityException) {
+            log = "Нет разрешения Bluetooth. Нажми «Обновить список» и выдай разрешение."
+        }
+    }
+
+    suspend fun command(cmd: String): String = withContext(Dispatchers.IO) {
+        val s = socket ?: throw IOException("Нет Bluetooth-соединения")
+        val out = s.outputStream
+        val input = s.inputStream
+        out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
+        out.flush()
+        val buffer = ByteArray(1024)
+        val result = StringBuilder()
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 3000) {
+            try {
+                val count = input.read(buffer)
+                if (count > 0) {
+                    val part = String(buffer, 0, count, Charsets.US_ASCII)
+                    result.append(part)
+                    if (part.contains(">") || result.contains(">")) break
+                }
+            } catch (_: IOException) {
+                break
+            }
+        }
+        result.toString().replace(">", "").trim()
+    }
+
+    fun decodeHexResponse(raw: String, service: String, pid: String): List<Int> {
+        val cleaned = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
+        val marker = (service + pid).uppercase()
+        val index = cleaned.indexOf(marker)
+        if (index < 0 || cleaned.length < index + marker.length + 2) return emptyList()
+        return cleaned.substring(index + marker.length).chunked(2)
+            .takeWhile { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16) }
+    }
+
+    suspend fun readPid(pid: String): List<Int> {
+        val response = command("01$pid")
+        return decodeHexResponse(response, "41", pid)
+    }
+
+    suspend fun pollOnce() {
+        try {
+            val r = readPid("0C")
+            if (r.size >= 2) rpm = (((r[0] * 256) + r[1]) / 4).toString()
+            val s = readPid("0D")
+            if (s.isNotEmpty()) speed = s[0].toString()
+            val t = readPid("05")
+            if (t.isNotEmpty()) coolant = "${t[0] - 40} °C"
+            val v = command("ATRV").replace("V", "").trim()
+            if (v.isNotBlank()) voltage = v
+            val values = mutableMapOf<String, Double>()
+            rpm.toDoubleOrNull()?.let { values["rpm"] = it }
+            coolant.removeSuffix(" °C").toDoubleOrNull()?.let { values["coolant"] = it }
+            v.removeSuffix("V").trim().toDoubleOrNull()?.let { values["adapterVoltage"] = it }
+            suspend fun add(pid: String, key: String, convert: (List<Int>) -> Double?) {
+                convert(readPid(pid))?.let { values[key] = it }
+            }
+            add("04", "load") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
+            add("0F", "iat") { b -> b.firstOrNull()?.let { (it - 40).toDouble() } }
+            add("10", "maf") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 100.0 else null }
+            add("11", "throttle") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
+            add("0B", "map") { b -> b.firstOrNull()?.toDouble() }
+            add("06", "stft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
+            add("07", "ltft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
+            add("0E", "timing") { b -> b.firstOrNull()?.let { it / 2.0 - 64.0 } }
+            add("42", "ecuVoltage") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 1000.0 else null }
+            readings = values
+
+        } catch (e: Exception) {
+            log = "Ошибка чтения данных: ${e.message ?: "неизвестная ошибка"}"
+        }
+    }
+
+    fun connect() {
+        if (!hasPermission()) { requestPermission(); return }
+        val device = selected ?: run { log = "Сначала выбери адаптер."; return }
+        if (connecting) return
+        connecting = true
+        scope.launch {
+            try {
+                status = "Подключение…"
+                log = "Открываю Bluetooth SPP-соединение с ${device.name ?: device.address}."
+                val newSocket = withContext(Dispatchers.IO) {
+                    device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
+                }
+                socket = newSocket
+                connected = true
+                status = "Подключено"
+                log = "Адаптер подключён. Выполняю инициализацию ELM327…"
+                listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0").forEach { cmd ->
+                    val response = command(cmd)
+                    log = "$cmd → ${response.ifBlank { "(нет ответа)" }}"
+                }
+                val support = command("0100")
+                pidSupport = support.ifBlank { "Нет ответа" }
+                log = "Инициализация завершена.\n0100: $support"
+                pollOnce()
+                connecting = false
+            } catch (e: Exception) {
+                connected = false
+                status = "Ошибка подключения"
+                log = "Не удалось подключиться: ${e.message}. Проверь, что адаптер не занят другим приложением."
+                try { socket?.close() } catch (_: Exception) {}
+                socket = null
+                connecting = false
+            }
+        }
+    }
+
+    fun disconnect() {
+        liveJob?.cancel()
+        liveJob = null
+        try { socket?.close() } catch (_: Exception) {}
+        socket = null
+        connected = false
+        status = "Не подключено"
+        log = "Соединение закрыто."
+    }
+
+    DisposableEffect(Unit) { onDispose { liveJob?.cancel(); try { socket?.close() } catch (_: Exception) {} } }
+
+    Surface(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
+                Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
+                Text("Версия прототипа 0.2.2", color = MaterialTheme.colorScheme.secondary)
+            }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Bluetooth ELM327", style = MaterialTheme.typography.titleMedium)
+                        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                            OutlinedTextField(
+                                value = selected?.let { "${it.name ?: "Без имени"} (${it.address})" } ?: "Выбери сопряжённый адаптер",
+                                onValueChange = {},
+                                readOnly = true,
+                                modifier = Modifier.menuAnchor().fillMaxWidth(),
+                                label = { Text("Сопряжённое устройство")
+                                }
+                            )
+                            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                devices.forEach { device ->
+                                    DropdownMenuItem(
+                                        text = { Text("${device.name ?: "Без имени"} (${device.address})") },
+                                        onClick = { selected = device; expanded = false }
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { loadPaired() }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
+                            Button(
+                                onClick = { if (connected) disconnect() else connect() },
+                                enabled = !connecting && (connected || selected != null),
+                                modifier = Modifier.weight(1f)
+                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
+                        }
+                        Text("Состояние: $status")
+                    }
+                }
+            }
+            item {
+                Text("Параметры двигателя", style = MaterialTheme.typography.titleLarge)
+                Text("Данные появятся после подключения и ответа ЭБУ.", color = MaterialTheme.colorScheme.secondary)
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DataTile("Обороты", rpm, "об/мин", Modifier.weight(1f))
+                    DataTile("Скорость", speed, "км/ч", Modifier.weight(1f))
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DataTile("Охлаждающая жидкость", coolant, "", Modifier.weight(1f))
+                    DataTile("Напряжение", voltage, "В", Modifier.weight(1f))
+                }
+            }
+            item {
+                Text("Расширенные параметры и оценка", style = MaterialTheme.typography.titleLarge)
+                Text("Справочные диапазоны предварительные. Для точной заводской оценки нужны условия измерения и проверка спецификаций Mazda.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+            }
+            items(referenceParameters) { parameter ->
+                val value = readings[parameter.key]
+                ParameterRow(parameter, value)
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { scope.launch { pollOnce() } },
+                        enabled = connected,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Обновить данные") }
+                    OutlinedButton(
+                        onClick = {
+                            if (liveJob == null) {
+                                liveJob = scope.launch {
+                                    while (isActive && connected) { pollOnce(); delay(1200) }
+                                    liveJob = null
+                                }
+                            } else { liveJob?.cancel(); liveJob = null }
+                        },
+                        enabled = connected,
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (liveJob == null) "Live: Вкл." else "Остановить Live") }
+                }
+            }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Поддержка PID 01–20", style = MaterialTheme.typography.titleMedium)
+                        Text(pidSupport)
+                    }
+                }
+            }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Журнал подключения", style = MaterialTheme.typography.titleMedium)
+                        Text(log)
+                    }
+                }
+            }
+            item {
+                Text(
+                    "Прототип читает стандартные OBD-II параметры. Доступность данных зависит от ЭБУ и адаптера. Пока не выполняются сбросы ошибок, кодирование и сервисные процедуры.",
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataTile(title: String, value: String, unit: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+            Text(value, style = MaterialTheme.typography.headlineMedium)
+            if (unit.isNotBlank()) Text(unit, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+
+private data class ReferenceParameter(
+    val key: String, val title: String, val unit: String,
+    val low: Double, val high: Double, val nominal: Double,
+    val condition: String, val note: String
+)
+
+private val referenceParameters = listOf(
+    ReferenceParameter("rpm", "Обороты двигателя", "об/мин", 650.0, 850.0, 750.0, "Прогретый двигатель, P/N, кондиционер выключен", "Предварительный ориентир; сверить точную норму по сервисной документации."),
+    ReferenceParameter("coolant", "Температура охлаждающей жидкости", "°C", 85.0, 105.0, 95.0, "После полного прогрева", "Рабочий ориентир; включение вентилятора зависит от калибровки и условий."),
+    ReferenceParameter("iat", "Температура воздуха на впуске", "°C", -20.0, 60.0, 20.0, "Сопоставлять с температурой окружающего воздуха", "Универсального процента отклонения нет; важна правдоподобность показания."),
+    ReferenceParameter("load", "Расчётная нагрузка двигателя", "%", 10.0, 35.0, 22.5, "Прогретый двигатель на холостом ходу", "Зависит от генератора, кондиционера и включённых потребителей."),
+    ReferenceParameter("maf", "Расход воздуха MAF", "г/с", 2.0, 5.0, 3.5, "Прогретый двигатель на холостом ходу", "Общий диагностический ориентир для небольшого бензинового двигателя, не подтверждённая норма Mazda."),
+    ReferenceParameter("map", "Абсолютное давление MAP", "кПа", 25.0, 40.0, 32.5, "Прогретый двигатель на холостом ходу, близко к уровню моря", "Зависит от высоты, фаз ГРМ и состояния двигателя."),
+    ReferenceParameter("throttle", "Положение дросселя", "%", 0.0, 25.0, 12.5, "Холостой ход", "Процент OBD не равен механическому углу заслонки."),
+    ReferenceParameter("stft", "Краткосрочная коррекция топлива STFT", "%", -10.0, 10.0, 0.0, "Прогретый двигатель, замкнутый контур", "Устойчивый выход за ориентир требует проверки топливной системы и подсоса воздуха."),
+    ReferenceParameter("ltft", "Долгосрочная коррекция топлива LTFT", "%", -10.0, 10.0, 0.0, "Прогретый двигатель, замкнутый контур", "Сравнивать на холостом ходу и при повышенных оборотах."),
+    ReferenceParameter("timing", "Угол опережения зажигания", "°", -10.0, 20.0, 5.0, "Прогретый двигатель на холостом ходу", "Динамический параметр; единичное значение не доказывает неисправность."),
+    ReferenceParameter("ecuVoltage", "Напряжение по ЭБУ", "В", 13.5, 14.8, 14.2, "Двигатель работает", "При заглушенном двигателе диапазон другой; сравнить с мультиметром.")
+)
+
+@Composable
+private fun ParameterRow(parameter: ReferenceParameter, value: Double?) {
+    val numericValue = value ?: Double.NaN
+    val available = numericValue.isFinite()
+    val inRange = available && numericValue >= parameter.low && numericValue <= parameter.high
+    val deviation = if (available && parameter.nominal != 0.0) (numericValue - parameter.nominal) / kotlin.math.abs(parameter.nominal) * 100.0 else null
+    val status = when { !available -> "Нет данных"; inRange -> "В диапазоне"; else -> "Проверить" }
+    val color = when { !available -> MaterialTheme.colorScheme.secondary; inRange -> androidx.compose.ui.graphics.Color(0xFF63C78A); else -> androidx.compose.ui.graphics.Color(0xFFFFB74D) }
+    Card {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(parameter.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(status, color = color, style = MaterialTheme.typography.labelMedium)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (available) String.format(java.util.Locale.US, "%.1f %s", numericValue, parameter.unit) else "—", style = MaterialTheme.typography.titleLarge)
+                Text("Ориентир: ${parameter.low}–${parameter.high} ${parameter.unit}", style = MaterialTheme.typography.bodySmall)
+            }
+            Text(if (deviation != null) String.format(java.util.Locale.US, "Отклонение от условного номинала %.1f%%", deviation) else "Отклонение: нет данных", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+            Text(parameter.condition, style = MaterialTheme.typography.bodySmall)
+            Text(parameter.note, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
