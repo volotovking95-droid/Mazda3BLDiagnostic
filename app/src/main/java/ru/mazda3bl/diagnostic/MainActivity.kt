@@ -242,7 +242,7 @@ private fun DiagnosticScreen(
             item {
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
-                Text("Версия прототипа 0.3.0", color = MaterialTheme.colorScheme.secondary)
+                Text("Версия 0.3.1", color = MaterialTheme.colorScheme.secondary)
             }
             item {
                 TabRow(selectedTabIndex = selectedTab) {
