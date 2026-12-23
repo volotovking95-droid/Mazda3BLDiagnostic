@@ -90,6 +90,10 @@ private fun DiagnosticScreen(
     var odometer by remember { mutableStateOf<Double?>(null) }
     var readings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var pidSupport by remember { mutableStateOf("Не проверено") }
+    var storedDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var dtcMessage by remember { mutableStateOf("Ошибки ещё не считаны.") }
+    var showClearDtcDialog by remember { mutableStateOf(false) }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -144,6 +148,10 @@ private fun DiagnosticScreen(
     suspend fun readPid(pid: String): List<Int> {
         val response = command("01$pid")
         return decodeHexResponse(response, "41", pid)
+    }
+
+    suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
+        return decodeDtcResponse(command(service), positiveResponse)
     }
 
     suspend fun pollOnce() {
@@ -297,6 +305,57 @@ private fun DiagnosticScreen(
                         }
                         Text("Состояние: $status")
                     }
+                }
+            }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Коды неисправностей OBD-II", style = MaterialTheme.typography.titleMedium)
+                        Text(dtcMessage, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        dtcMessage = "Читаю сохранённые и ожидающие ошибки…"
+                                        storedDtcs = readDtcService("03", "43")
+                                        pendingDtcs = readDtcService("07", "47")
+                                        dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty()) "Ответ ЭБУ: ошибок не обнаружено или режим не поддерживается." else "Чтение завершено."
+                                    } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" }
+                                }
+                            }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Прочитать") }
+                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Сбросить") }
+                        }
+                        if (storedDtcs.isNotEmpty()) {
+                            Text("Сохранённые ошибки", style = MaterialTheme.typography.labelLarge)
+                            storedDtcs.forEach { Text(it) }
+                        }
+                        if (pendingDtcs.isNotEmpty()) {
+                            Text("Ожидающие ошибки", style = MaterialTheme.typography.labelLarge)
+                            pendingDtcs.forEach { Text(it) }
+                        }
+                    }
+                }
+            }
+            if (showClearDtcDialog) {
+                item {
+                    AlertDialog(
+                        onDismissRequest = { showClearDtcDialog = false },
+                        title = { Text("Сбросить ошибки ЭБУ?") },
+                        text = { Text("Команда очистки удалит сохранённые диагностические коды и может сбросить данные стоп-кадра и готовности мониторов. Сначала запиши найденные ошибки.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showClearDtcDialog = false
+                                scope.launch {
+                                    try {
+                                        val response = command("04")
+                                        storedDtcs = emptyList(); pendingDtcs = emptyList()
+                                        dtcMessage = "Команда сброса отправлена. Ответ ЭБУ: ${response.ifBlank { "нет ответа" }}. Повтори чтение для проверки."
+                                    } catch (e: Exception) { dtcMessage = "Не удалось выполнить сброс: ${e.message}" }
+                                }
+                            }) { Text("Подтвердить сброс") }
+                        },
+                        dismissButton = { TextButton(onClick = { showClearDtcDialog = false }) { Text("Отмена") } }
+                    )
                 }
             }
             item {
@@ -460,6 +519,23 @@ private fun DataTile(title: String, value: String, unit: String, modifier: Modif
     }
 }
 
+
+private fun decodeDtcResponse(raw: String, positiveResponse: String): List<String> {
+    val cleaned = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
+    val start = cleaned.indexOf(positiveResponse.uppercase())
+    if (start < 0) return emptyList()
+    val payload = cleaned.substring(start + positiveResponse.length)
+    val codes = mutableListOf<String>()
+    payload.chunked(4).forEach { chunk ->
+        if (chunk.length != 4) return@forEach
+        val a = chunk.substring(0, 2).toIntOrNull(16) ?: return@forEach
+        val b = chunk.substring(2, 4).toIntOrNull(16) ?: return@forEach
+        if (a == 0 && b == 0) return@forEach
+        val system = listOf("P", "C", "B", "U")[(a shr 6) and 3]
+        codes += "$system${(a shr 4) and 3}${(a and 15).toString(16).uppercase()}${(b shr 4).toString(16).uppercase()}${(b and 15).toString(16).uppercase()}"
+    }
+    return codes.distinct()
+}
 
 private data class ReferenceParameter(
     val key: String, val title: String, val unit: String,
