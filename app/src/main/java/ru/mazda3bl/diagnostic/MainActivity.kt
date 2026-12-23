@@ -258,7 +258,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.3.5", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.3.6", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -268,6 +268,7 @@ private fun DiagnosticScreen(
                 TabRow(selectedTabIndex = selectedTab) {
                     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Приборная панель") })
                     Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Диагностика") })
+                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Ошибки") })
                 }
             }
             if (selectedTab == 0) {
@@ -286,7 +287,7 @@ private fun DiagnosticScreen(
                         onBrightnessChange = { dashboardBrightness = it }
                     )
                 }
-            } else {
+            } else if (selectedTab == 1) {
             item {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -440,6 +441,38 @@ private fun DiagnosticScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            } else {
+                item { Text("Ошибки и неисправности", style = MaterialTheme.typography.titleLarge) }
+                item { Text("Считай DTC во вкладке «Диагностика». Здесь появятся найденные коды и вероятные причины.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+                item {
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Текущие коды ЭБУ", style = MaterialTheme.typography.titleMedium)
+                            Text(dtcMessage, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                            val allCodes = (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" }).distinctBy { it.first }
+                            if (allCodes.isEmpty()) Text("Коды пока не считаны. Нажми «Прочитать» во вкладке «Диагностика».")
+                            else allCodes.forEach { (code, state) ->
+                                val info = dtcInfo(code)
+                                Divider()
+                                Text("$code • $state", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text(info.title)
+                                Text("Возможные причины: " + info.causes, style = MaterialTheme.typography.bodySmall)
+                                Text("Что проверить: " + info.checks, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                item { Text("Справочник распространённых кодов", style = MaterialTheme.typography.titleLarge) }
+                items(commonDtcCodes) { info ->
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(info.code, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(info.title)
+                            Text("Возможные причины: " + info.causes, style = MaterialTheme.typography.bodySmall)
+                            Text("Проверить: " + info.checks, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
             }
         }
     }
@@ -672,6 +705,35 @@ private fun DataTile(title: String, value: String, unit: String, modifier: Modif
     }
 }
 
+
+
+private data class DtcInfo(val code: String, val title: String, val causes: String, val checks: String)
+private val commonDtcCodes = listOf(
+ DtcInfo("P0100","Цепь расходомера воздуха MAF","датчик MAF, разъём/проводка, питание или подсос воздуха","питание, массу, контакты, впуск и показания MAF"),
+ DtcInfo("P0101","Недостоверный диапазон сигнала MAF","загрязнение MAF, утечка после датчика, воздушный фильтр","герметичность впуска, фильтр и данные MAF"),
+ DtcInfo("P0115","Цепь датчика температуры охлаждающей жидкости","датчик ECT, обрыв/короткое замыкание, коррозия разъёма","разъём, проводку и температуру на холодном моторе"),
+ DtcInfo("P0120","Цепь датчика положения дросселя","датчик заслонки, электронный дроссель, проводка или питание","разъёмы, питание и плавность изменения положения"),
+ DtcInfo("P0130","Цепь переднего кислородного датчика","датчик O2/A/F, проводка, утечка выхлопа или проблемы смеси","проводку, нагреватель, герметичность выпуска и коррекции"),
+ DtcInfo("P0171","Слишком бедная смесь (Bank 1)","подсос воздуха, низкое давление топлива, MAF или утечка вакуума","впуск дымогенератором, давление топлива, MAF и STFT/LTFT"),
+ DtcInfo("P0172","Слишком богатая смесь (Bank 1)","MAF, давление топлива, форсунки, продувка адсорбера или датчики","коррекции смеси, давление топлива, форсунки и клапан продувки"),
+ DtcInfo("P0300","Случайные/множественные пропуски воспламенения","свечи, катушки, форсунки, подсос воздуха, топливо или компрессия","счётчики пропусков, свечи/катушки, давление топлива и компрессию"),
+ DtcInfo("P0301","Пропуски воспламенения в цилиндре 1","свеча, катушка, форсунка, компрессия или подсос воздуха","свечу/катушку, форсунку и компрессию цилиндра 1"),
+ DtcInfo("P0302","Пропуски воспламенения в цилиндре 2","свеча, катушка, форсунка, компрессия или подсос воздуха","свечу/катушку, форсунку и компрессию цилиндра 2"),
+ DtcInfo("P0303","Пропуски воспламенения в цилиндре 3","свеча, катушка, форсунка, компрессия или подсос воздуха","свечу/катушку, форсунку и компрессию цилиндра 3"),
+ DtcInfo("P0304","Пропуски воспламенения в цилиндре 4","свеча, катушка, форсунка, компрессия или подсос воздуха","свечу/катушку, форсунку и компрессию цилиндра 4"),
+ DtcInfo("P0420","Эффективность катализатора ниже порога","катализатор, утечка выхлопа, кислородные датчики или пропуски","утечки выпуска, графики O2/A/F; устранить пропуски до замены катализатора"),
+ DtcInfo("P0442","Небольшая утечка системы EVAP","крышка бака, шланги, клапан продувки или адсорбер","крышку бака, шланги и клапаны EVAP; при необходимости дым-тест"),
+ DtcInfo("P0455","Крупная утечка системы EVAP","крышка бака, отсоединённый шланг, клапан или адсорбер","крышку, магистрали и клапаны EVAP"),
+ DtcInfo("P0500","Неисправность сигнала скорости автомобиля","датчик скорости/ABS, проводка, разъёмы или связь блоков","скорость по ABS и ЭБУ, проводку и другие коды ABS"),
+ DtcInfo("P0700","ЭБУ сообщает о неисправности управления трансмиссией","в TCM есть отдельный код; возможны датчики, соленоиды, питание или проводка АКПП","считать отдельные коды TCM; P0700 не указывает конкретную деталь")
+)
+private fun dtcInfo(code: String): DtcInfo = commonDtcCodes.firstOrNull { it.code == code } ?: when {
+ code.startsWith("P") -> DtcInfo(code,"Силовой агрегат: двигатель или трансмиссия","датчик, исполнительный механизм, проводка, питание или механическая неисправность","полный текст кода, freeze-frame, разъёмы и связанные параметры")
+ code.startsWith("C") -> DtcInfo(code,"Шасси / тормозная система / ABS","датчики скорости колёс, проводка, питание или блок ABS","считать блок ABS отдельным сканером и проверить датчики/проводку")
+ code.startsWith("B") -> DtcInfo(code,"Кузовная электроника","выключатель, привод, датчик, питание или проводка кузовного блока","считать соответствующий кузовной блок и проверить цепь")
+ code.startsWith("U") -> DtcInfo(code,"Связь между электронными блоками","низкое напряжение, плохая масса, CAN-проводка или потеря связи","аккумулятор, массы, предохранители и сетевые коды")
+ else -> DtcInfo(code,"Неизвестный код","недостаточно данных для расшифровки","уточнить формат кода и прочитать совместимым прибором")
+}
 
 private fun decodeDtcResponse(raw: String, positiveResponse: String): List<String> {
     val cleaned = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
