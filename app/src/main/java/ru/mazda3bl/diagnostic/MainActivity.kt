@@ -484,55 +484,87 @@ private fun AnimatedGauge(title: String, value: Double?, maximum: Double, unit: 
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, minLines = 2)
-            Canvas(Modifier.fillMaxWidth().height(126.dp)) {
-                val stroke = size.minDimension * 0.085f
-                val diameter = size.minDimension - stroke * 2.4f
+            Canvas(Modifier.fillMaxWidth().height(136.dp)) {
+                val stroke = size.minDimension * 0.078f
+                val diameter = size.minDimension - stroke * 2.35f
                 val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                 val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
                 val center = Offset(size.width / 2f, size.height / 2f)
+
+                // Мягкое свечение за шкалой и тёмная внутренняя поверхность циферблата.
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.15f), accent.copy(alpha = 0.025f), androidx.compose.ui.graphics.Color.Transparent),
+                        center = center, radius = diameter * 0.62f
+                    ),
+                    radius = diameter * 0.62f, center = center
+                )
+                drawCircle(
+                    color = androidx.compose.ui.graphics.Color(0xFF171D26),
+                    radius = diameter * 0.405f, center = center
+                )
                 drawArc(
-                    color = androidx.compose.ui.graphics.Color(0xFF303640),
+                    color = androidx.compose.ui.graphics.Color(0xFF303946),
                     startAngle = 135f, sweepAngle = 270f, useCenter = false,
                     topLeft = topLeft, size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    style = Stroke(width = stroke * 1.25f, cap = StrokeCap.Round)
                 )
-                // Тонкая шкала с делениями и более длинными основными рисками.
+
+                // 31 рисka, включая удлинённые основные деления и красную зону тахометра.
                 for (i in 0..30) {
                     val angle = Math.toRadians(135.0 + i * 9.0)
-                    val outer = diameter * 0.59f
-                    val inner = if (i % 5 == 0) diameter * 0.49f else diameter * 0.535f
+                    val outer = diameter * 0.61f
+                    val major = i % 5 == 0
+                    val inner = if (major) diameter * 0.475f else diameter * 0.535f
                     val p1 = Offset(center.x + cos(angle).toFloat() * inner, center.y + sin(angle).toFloat() * inner)
                     val p2 = Offset(center.x + cos(angle).toFloat() * outer, center.y + sin(angle).toFloat() * outer)
+                    val redZone = title.contains("Обороты", ignoreCase = true) && i >= 25
+                    val tickColor = when {
+                        redZone -> androidx.compose.ui.graphics.Color(0xFFFF5252)
+                        i <= animated * 30f -> accent
+                        else -> androidx.compose.ui.graphics.Color(0xFF788391).copy(alpha = 0.72f)
+                    }
                     drawLine(
-                        color = if (i / 9f <= animated * 30f) accent.copy(alpha = 0.9f)
-                            else androidx.compose.ui.graphics.Color(0xFF68717D).copy(alpha = 0.65f),
+                        color = tickColor,
                         start = p1, end = p2,
-                        strokeWidth = if (i % 5 == 0) 2.2.dp.toPx() else 1.dp.toPx(),
+                        strokeWidth = if (major) 2.5.dp.toPx() else 1.25.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
+
+                // Светящийся активный сектор.
                 drawArc(
-                    color = accent.copy(alpha = 0.16f),
+                    color = accent.copy(alpha = 0.13f),
                     startAngle = 135f, sweepAngle = 270f * animated,
                     useCenter = false, topLeft = topLeft, size = arcSize,
-                    style = Stroke(width = stroke * 1.75f, cap = StrokeCap.Round)
+                    style = Stroke(width = stroke * 2.1f, cap = StrokeCap.Round)
                 )
                 drawArc(
-                    color = accent,
+                    color = accent.copy(alpha = 0.95f),
                     startAngle = 135f, sweepAngle = 270f * animated,
                     useCenter = false, topLeft = topLeft, size = arcSize,
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
+
+                // Стрелка с контрастным основанием и металлической центральной втулкой.
                 val angle = Math.toRadians(135.0 + 270.0 * animated)
-                val needleRadius = diameter * 0.39f
+                val needleRadius = diameter * 0.37f
                 val needleEnd = Offset(
                     center.x + cos(angle).toFloat() * needleRadius,
                     center.y + sin(angle).toFloat() * needleRadius
                 )
-                drawLine(accent.copy(alpha = 0.22f), center, needleEnd, strokeWidth = stroke * 1.8f, cap = StrokeCap.Round)
-                drawLine(accent, center, needleEnd, strokeWidth = stroke * 0.42f, cap = StrokeCap.Round)
-                drawCircle(androidx.compose.ui.graphics.Color(0xFF10151C), radius = stroke * 1.05f, center = center)
-                drawCircle(accent, radius = stroke * 0.55f, center = center)
+                drawLine(
+                    color = accent.copy(alpha = 0.20f), start = center, end = needleEnd,
+                    strokeWidth = stroke * 2.0f, cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = androidx.compose.ui.graphics.Color(0xFFE7EDF5),
+                    start = center, end = needleEnd,
+                    strokeWidth = stroke * 0.32f, cap = StrokeCap.Round
+                )
+                drawCircle(androidx.compose.ui.graphics.Color(0xFF080B10), radius = stroke * 1.18f, center = center)
+                drawCircle(androidx.compose.ui.graphics.Color(0xFF9AA7B5), radius = stroke * 0.78f, center = center)
+                drawCircle(accent, radius = stroke * 0.42f, center = center)
             }
             Text(
                 if (value == null) "—" else String.format(java.util.Locale.US, "%,d", displayValue),
