@@ -516,7 +516,7 @@ private fun DashboardScreen(
                             }
                             Text("F", color = red, style = MaterialTheme.typography.labelSmall)
                         }
-                        Text(fuelLevel?.let { "\${it.toInt()} %" } ?: "—", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(fuelLevel?.let { "${it.toInt()} %" } ?: "—", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
                     }
                     Column(Modifier.weight(1f).background(black, androidx.compose.foundation.shape.RoundedCornerShape(7.dp)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("ОДОМЕТР", color = muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
@@ -525,10 +525,10 @@ private fun DashboardScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    OemMiniValue("ОЖ", coolant?.let { "\${it.toInt()}°C" } ?: "—")
+                    OemMiniValue("ОЖ", coolant?.let { "${it.toInt()}°C" } ?: "—")
                     OemMiniValue("НАПРЯЖЕНИЕ", voltage?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "—")
-                    OemMiniValue("НАГРУЗКА", load?.let { "\${it.toInt()}%" } ?: "—")
-                    OemMiniValue("ДРОССЕЛЬ", throttle?.let { "\${it.toInt()}%" } ?: "—")
+                    OemMiniValue("НАГРУЗКА", load?.let { "${it.toInt()}%" } ?: "—")
+                    OemMiniValue("ДРОССЕЛЬ", throttle?.let { "${it.toInt()}%" } ?: "—")
                 }
                 Text("Штатная компоновка Mazda BL • «—» — параметр недоступен", color = muted, style = MaterialTheme.typography.labelSmall)
             }
@@ -537,21 +537,21 @@ private fun DashboardScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Яркость подсветки", style = MaterialTheme.typography.labelLarge)
-                    Text("\${(brightness * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                    Text("${(brightness * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                 }
                 Slider(value = brightness, onValueChange = onBrightnessChange, valueRange = 0.35f..1.0f)
             }
         }
         val coolantWarning = when {
             coolant == null -> null
-            coolant >= 115.0 -> "КРИТИЧЕСКИЙ ПЕРЕГРЕВ: \${coolant.toInt()} °C. Безопасно остановись и заглуши двигатель."
-            coolant >= 105.0 -> "Высокая температура ОЖ: \${coolant.toInt()} °C. Проверь систему охлаждения."
+            coolant >= 115.0 -> "КРИТИЧЕСКИЙ ПЕРЕГРЕВ: ${coolant.toInt()} °C. Безопасно остановись и заглуши двигатель."
+            coolant >= 105.0 -> "Высокая температура ОЖ: ${coolant.toInt()} °C. Проверь систему охлаждения."
             else -> null
         }
         val voltageWarning = when {
             voltage == null -> null
-            voltage < 11.8 -> "Низкое напряжение: \${String.format(java.util.Locale.US, "%.1f", voltage)} В."
-            voltage > 15.0 -> "Повышенное напряжение: \${String.format(java.util.Locale.US, "%.1f", voltage)} В."
+            voltage < 11.8 -> "Низкое напряжение: ${String.format(java.util.Locale.US, "%.1f", voltage)} В."
+            voltage > 15.0 -> "Повышенное напряжение: ${String.format(java.util.Locale.US, "%.1f", voltage)} В."
             else -> null
         }
         if (coolantWarning != null || voltageWarning != null) {
@@ -604,7 +604,7 @@ private fun OemMazdaGauge(label: String, value: Double?, maximum: Double, majorD
                 val textRadius = radius * 0.62f
                 val x = cx + kotlin.math.cos(angle).toFloat() * textRadius
                 val y = cy + kotlin.math.sin(angle).toFloat() * textRadius + paint.textSize * 0.34f
-                native.drawText(if (tachometer) "$i" else "\${i * 20}", x, y, paint)
+                native.drawText(if (tachometer) "$i" else "${i * 20}", x, y, paint)
             }
             val needleAngle = Math.toRadians(135.0 + 270.0 * progress)
             val tip = Offset(cx + kotlin.math.cos(needleAngle).toFloat() * radius * 0.66f, cy + kotlin.math.sin(needleAngle).toFloat() * radius * 0.66f)
