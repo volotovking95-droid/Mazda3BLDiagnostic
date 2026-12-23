@@ -228,6 +228,13 @@ private fun DiagnosticScreen(
                 pidSupport = support.ifBlank { "Нет ответа" }
                 log = "Инициализация завершена.\n0100: $support"
                 pollOnce()
+                liveJob?.cancel()
+                liveJob = scope.launch {
+                    while (isActive && connected) {
+                        delay(1200)
+                        if (isActive && connected) pollOnce()
+                    }
+                }
                 connecting = false
             } catch (e: Exception) {
                 connected = false
@@ -502,10 +509,10 @@ private fun DashboardScreen(
                     }
                 }
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    OemMazdaGauge("x1000 r/min", rpm, 8.0, 8, Modifier.weight(1f), brightness, true)
-                    OemMazdaGauge("km/h", speed, 240.0, 12, Modifier.weight(1f), brightness, false)
-                }
+                MazdaIntegratedCluster(
+                    rpm = rpm, speed = speed, brightness = brightness,
+                    modifier = Modifier.fillMaxWidth().height(238.dp)
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).background(black, androidx.compose.foundation.shape.RoundedCornerShape(7.dp)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("ТОПЛИВО", color = muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
@@ -563,6 +570,80 @@ private fun DashboardScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MazdaIntegratedCluster(
+    rpm: Double?, speed: Double?, brightness: Float, modifier: Modifier = Modifier
+) {
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "rpm-needle").value
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "speed-needle").value
+    val speedNumber = androidx.compose.animation.core.animateIntAsState(speed?.toInt() ?: 0, tween(300), label = "speed-digital").value
+    Canvas(modifier.graphicsLayer { alpha = brightness }) {
+        val w = size.width
+        val h = size.height
+        val panel = androidx.compose.ui.graphics.Color(0xFF080B10)
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(androidx.compose.ui.graphics.Color(0xFF27313B), panel, androidx.compose.ui.graphics.Color(0xFF020305))
+            ),
+            size = size,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx())
+        )
+        drawRoundRect(
+            color = androidx.compose.ui.graphics.Color(0xFF8D969F).copy(alpha = 0.55f),
+            size = androidx.compose.ui.geometry.Size(w, h),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
+            style = Stroke(1.2.dp.toPx())
+        )
+        val native = drawContext.canvas.nativeCanvas
+        fun text(value: String, x: Float, y: Float, px: Float, color: Int, bold: Boolean = false) {
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = px
+                typeface = android.graphics.Typeface.create("sans-serif-condensed", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+            native.drawText(value, x, y, p)
+        }
+        fun gauge(cx: Float, cy: Float, radius: Float, max: Int, progress: Float, tach: Boolean) {
+            drawCircle(androidx.compose.ui.graphics.Color(0xFF010203), radius * 1.04f, Offset(cx, cy))
+            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(androidx.compose.ui.graphics.Color(0xFF27313B), androidx.compose.ui.graphics.Color(0xFF080B10)), Offset(cx, cy), radius), radius, Offset(cx, cy), style = Stroke(3.dp.toPx()))
+            drawArc(androidx.compose.ui.graphics.Color(0xFFB7C0C9).copy(alpha = 0.7f), 135f, 270f, false, Offset(cx-radius*0.82f, cy-radius*0.82f), androidx.compose.ui.geometry.Size(radius*1.64f, radius*1.64f), style = Stroke(2.dp.toPx()))
+            val divisions = 40
+            for (i in 0..divisions) {
+                val angle = Math.toRadians(135.0 + 270.0 * i / divisions)
+                val major = i % 5 == 0
+                val outer = radius * 0.84f
+                val inner = radius * if (major) 0.68f else 0.77f
+                val p1 = Offset(cx + cos(angle).toFloat() * inner, cy + sin(angle).toFloat() * inner)
+                val p2 = Offset(cx + cos(angle).toFloat() * outer, cy + sin(angle).toFloat() * outer)
+                val hot = tach && i >= 31
+                drawLine(if (hot) androidx.compose.ui.graphics.Color(0xFFFF4650) else androidx.compose.ui.graphics.Color(0xFFE6E9ED), p1, p2, if (major) 1.8.dp.toPx() else 0.8.dp.toPx(), StrokeCap.Round)
+                if (major) {
+                    val n = if (tach) (i / 5).toString() else (i / 5 * 30).toString()
+                    val tx = cx + cos(angle).toFloat() * radius * 0.56f
+                    val ty = cy + sin(angle).toFloat() * radius * 0.56f + 4.dp.toPx()
+                    text(n, tx, ty, radius * 0.105f, android.graphics.Color.rgb(230, 234, 238), true)
+                }
+            }
+            val angle = Math.toRadians(135.0 + 270.0 * progress)
+            val tip = Offset(cx + cos(angle).toFloat() * radius * 0.63f, cy + sin(angle).toFloat() * radius * 0.63f)
+            val tail = Offset(cx - cos(angle).toFloat() * radius * 0.12f, cy - sin(angle).toFloat() * radius * 0.12f)
+            drawLine(androidx.compose.ui.graphics.Color(0xFFFF303B).copy(alpha = 0.28f), tail, tip, 6.dp.toPx(), StrokeCap.Round)
+            drawLine(androidx.compose.ui.graphics.Color(0xFFFF4650), tail, tip, 2.4.dp.toPx(), StrokeCap.Round)
+            drawCircle(androidx.compose.ui.graphics.Color(0xFFD8DDE2), radius * 0.055f, Offset(cx, cy))
+        }
+        val cy = h * 0.48f
+        val radius = minOf(h * 0.40f, w * 0.235f)
+        gauge(w * 0.285f, cy, radius, 8, rpmProgress, true)
+        gauge(w * 0.715f, cy, radius, 240, speedProgress, false)
+        text("x1000 r/min", w * 0.285f, h * 0.91f, radius * 0.105f, android.graphics.Color.LTGRAY)
+        text("km/h", w * 0.715f, h * 0.91f, radius * 0.11f, android.graphics.Color.LTGRAY)
+        text(if (speed == null) "--" else speedNumber.toString(), w * 0.5f, h * 0.57f, h * 0.19f, android.graphics.Color.rgb(255, 67, 76), true)
+        text("km/h", w * 0.5f, h * 0.68f, h * 0.055f, android.graphics.Color.LTGRAY)
+        drawRoundRect(androidx.compose.ui.graphics.Color(0xFFBFC6CE).copy(alpha = 0.25f), Offset(w*0.435f,h*0.755f), androidx.compose.ui.geometry.Size(w*0.13f,2.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
     }
 }
 
