@@ -47,9 +47,12 @@ class MainActivity : ComponentActivity() {
         val adapter = manager.adapter
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            var nightMode by remember { mutableStateOf(true) }
+            MaterialTheme(colorScheme = if (nightMode) darkColorScheme() else lightColorScheme()) {
                 DiagnosticScreen(
                     adapter = adapter,
+                    nightMode = nightMode,
+                    onToggleNightMode = { nightMode = !nightMode },
                     hasPermission = {
                         android.os.Build.VERSION.SDK_INT < 31 ||
                             ContextCompat.checkSelfPermission(
@@ -71,6 +74,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DiagnosticScreen(
     adapter: BluetoothAdapter?,
+    nightMode: Boolean,
+    onToggleNightMode: () -> Unit,
     hasPermission: () -> Boolean,
     requestPermission: () -> Unit
 ) {
@@ -250,7 +255,12 @@ private fun DiagnosticScreen(
             item {
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
-                Text("Версия 0.3.1", color = MaterialTheme.colorScheme.secondary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Версия 0.3.4", color = MaterialTheme.colorScheme.secondary)
+                    OutlinedButton(onClick = onToggleNightMode) {
+                        Text(if (nightMode) "Дневной режим" else "Ночной режим")
+                    }
+                }
             }
             item {
                 TabRow(selectedTabIndex = selectedTab) {
@@ -457,6 +467,31 @@ private fun DashboardScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AnimatedGauge("Температура ОЖ", coolant, 130.0, "°C", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFF66BB6A))
             AnimatedGauge("Напряжение", voltage, 16.0, "В", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFFFFCA28))
+        }
+        val coolantWarning = when {
+            coolant == null -> null
+            coolant >= 115.0 -> "КРИТИЧЕСКИЙ ПЕРЕГРЕВ: ${coolant.toInt()} °C. Безопасно остановись и заглуши двигатель."
+            coolant >= 105.0 -> "Высокая температура ОЖ: ${coolant.toInt()} °C. Следи за температурой и проверь систему охлаждения."
+            else -> null
+        }
+        val voltageWarning = when {
+            voltage == null -> null
+            voltage < 11.8 -> "Низкое напряжение: ${String.format(java.util.Locale.US, "%.1f", voltage)} В. Проверь аккумулятор и зарядку."
+            voltage > 15.0 -> "Повышенное напряжение: ${String.format(java.util.Locale.US, "%.1f", voltage)} В. Проверь систему зарядки."
+            else -> null
+        }
+        if (coolantWarning != null || voltageWarning != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF5A2024))) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ВНИМАНИЕ", color = androidx.compose.ui.graphics.Color(0xFFFFD6D6), style = MaterialTheme.typography.titleMedium)
+                    coolantWarning?.let { Text(it, color = androidx.compose.ui.graphics.Color.White) }
+                    voltageWarning?.let { Text(it, color = androidx.compose.ui.graphics.Color.White) }
+                }
+            }
+        } else if (coolant != null && voltage != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF183B2B))) {
+                Text("Температура и напряжение без критических отклонений", Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB8F0CC))
+            }
         }
         Text("Топливо и пробег", style = MaterialTheme.typography.titleMedium)
         DashboardMetric("Уровень топлива", fuelLevel, "%", 100.0)
