@@ -471,39 +471,110 @@ private fun DashboardScreen(
 @Composable
 private fun AnimatedGauge(title: String, value: Double?, maximum: Double, unit: String, modifier: Modifier, accent: androidx.compose.ui.graphics.Color) {
     val target = ((value ?: 0.0) / maximum).coerceIn(0.0, 1.0).toFloat()
-    val animated = animateFloatAsState(targetValue = target, animationSpec = tween(650), label = title).value
-    Card(modifier) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, minLines = 2)
-            Canvas(Modifier.fillMaxWidth().height(104.dp)) {
-                val stroke = size.minDimension * 0.105f
-                val diameter = size.minDimension - stroke
+    val animated = animateFloatAsState(targetValue = target, animationSpec = tween(900), label = title).value
+    val displayValue = androidx.compose.animation.core.animateIntAsState(
+        targetValue = value?.toInt() ?: 0,
+        animationSpec = tween(700),
+        label = "$title-value"
+    ).value
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 13.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, minLines = 2)
+            Canvas(Modifier.fillMaxWidth().height(126.dp)) {
+                val stroke = size.minDimension * 0.085f
+                val diameter = size.minDimension - stroke * 2.4f
                 val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
-                drawArc(color = androidx.compose.ui.graphics.Color(0xFF424750), startAngle = 135f, sweepAngle = 270f, useCenter = false, topLeft = topLeft, size = androidx.compose.ui.geometry.Size(diameter, diameter), style = Stroke(width = stroke, cap = StrokeCap.Round))
-                drawArc(color = accent, startAngle = 135f, sweepAngle = 270f * animated, useCenter = false, topLeft = topLeft, size = androidx.compose.ui.geometry.Size(diameter, diameter), style = Stroke(width = stroke, cap = StrokeCap.Round))
-                val angle = Math.toRadians(135.0 + 270.0 * animated)
+                val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val radius = diameter * 0.34f
-                val end = Offset(center.x + cos(angle).toFloat() * radius, center.y + sin(angle).toFloat() * radius)
-                drawLine(accent, center, end, strokeWidth = stroke * 0.42f, cap = StrokeCap.Round)
-                drawCircle(accent, radius = stroke * 0.65f, center = center)
+                drawArc(
+                    color = androidx.compose.ui.graphics.Color(0xFF303640),
+                    startAngle = 135f, sweepAngle = 270f, useCenter = false,
+                    topLeft = topLeft, size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+                // Тонкая шкала с делениями и более длинными основными рисками.
+                for (i in 0..30) {
+                    val angle = Math.toRadians(135.0 + i * 9.0)
+                    val outer = diameter * 0.59f
+                    val inner = if (i % 5 == 0) diameter * 0.49f else diameter * 0.535f
+                    val p1 = Offset(center.x + cos(angle).toFloat() * inner, center.y + sin(angle).toFloat() * inner)
+                    val p2 = Offset(center.x + cos(angle).toFloat() * outer, center.y + sin(angle).toFloat() * outer)
+                    drawLine(
+                        color = if (i / 9f <= animated * 30f) accent.copy(alpha = 0.9f)
+                            else androidx.compose.ui.graphics.Color(0xFF68717D).copy(alpha = 0.65f),
+                        start = p1, end = p2,
+                        strokeWidth = if (i % 5 == 0) 2.2.dp.toPx() else 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawArc(
+                    color = accent.copy(alpha = 0.16f),
+                    startAngle = 135f, sweepAngle = 270f * animated,
+                    useCenter = false, topLeft = topLeft, size = arcSize,
+                    style = Stroke(width = stroke * 1.75f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = accent,
+                    startAngle = 135f, sweepAngle = 270f * animated,
+                    useCenter = false, topLeft = topLeft, size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+                val angle = Math.toRadians(135.0 + 270.0 * animated)
+                val needleRadius = diameter * 0.39f
+                val needleEnd = Offset(
+                    center.x + cos(angle).toFloat() * needleRadius,
+                    center.y + sin(angle).toFloat() * needleRadius
+                )
+                drawLine(accent.copy(alpha = 0.22f), center, needleEnd, strokeWidth = stroke * 1.8f, cap = StrokeCap.Round)
+                drawLine(accent, center, needleEnd, strokeWidth = stroke * 0.42f, cap = StrokeCap.Round)
+                drawCircle(androidx.compose.ui.graphics.Color(0xFF10151C), radius = stroke * 1.05f, center = center)
+                drawCircle(accent, radius = stroke * 0.55f, center = center)
             }
-            Text(value?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "—", style = MaterialTheme.typography.headlineSmall)
-            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            Text(
+                if (value == null) "—" else String.format(java.util.Locale.US, "%,d", displayValue),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(unit, style = MaterialTheme.typography.labelSmall, color = accent)
+            if (value == null) Text("ОЖИДАНИЕ ДАННЫХ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
         }
     }
 }
 
 @Composable
 private fun DashboardMetric(title: String, value: Double?, unit: String, maximum: Double) {
-    val progress = animateFloatAsState(((value ?: 0.0) / maximum).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = title).value
-    Card {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    val progress = animateFloatAsState(
+        ((value ?: 0.0) / maximum).coerceIn(0.0, 1.0).toFloat(),
+        animationSpec = tween(850),
+        label = title
+    ).value
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.bodyMedium)
-                Text(value?.let { String.format(java.util.Locale.US, "%.1f %s", it, unit) } ?: "—", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    value?.let { String.format(java.util.Locale.US, "%,.1f %s", it, unit) } ?: "—",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            Box(Modifier.fillMaxWidth().height(7.dp)) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawRoundRect(
+                        color = androidx.compose.ui.graphics.Color(0xFF303640),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                    )
+                    drawRoundRect(
+                        color = androidx.compose.ui.graphics.Color(0xFFDA343B),
+                        size = androidx.compose.ui.geometry.Size(size.width * progress, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                    )
+                }
+            }
         }
     }
 }
