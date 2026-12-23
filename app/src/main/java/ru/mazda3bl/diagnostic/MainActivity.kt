@@ -86,6 +86,8 @@ private fun DiagnosticScreen(
     var speed by remember { mutableStateOf("--") }
     var coolant by remember { mutableStateOf("--") }
     var voltage by remember { mutableStateOf("--") }
+    var fuelLevel by remember { mutableStateOf<Double?>(null) }
+    var odometer by remember { mutableStateOf<Double?>(null) }
     var readings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var pidSupport by remember { mutableStateOf("Не проверено") }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
@@ -152,6 +154,13 @@ private fun DiagnosticScreen(
             if (s.isNotEmpty()) speed = s[0].toString()
             val t = readPid("05")
             if (t.isNotEmpty()) coolant = "${t[0] - 40} °C"
+            val fuel = readPid("2F")
+            fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
+            val odo = readPid("A6")
+            odometer = if (odo.size >= 4) {
+                ((odo[0].toLong() shl 24) or (odo[1].toLong() shl 16) or
+                    (odo[2].toLong() shl 8) or odo[3].toLong()).toDouble() / 10.0
+            } else null
             val v = command("ATRV").replace("V", "").trim()
             if (v.isNotBlank()) voltage = v
             val values = mutableMapOf<String, Double>()
@@ -250,7 +259,9 @@ private fun DiagnosticScreen(
                         coolant = coolant.removeSuffix(" °C").toDoubleOrNull(),
                         voltage = voltage.removeSuffix("V").trim().toDoubleOrNull(),
                         load = readings["load"],
-                        throttle = readings["throttle"]
+                        throttle = readings["throttle"],
+                        fuelLevel = fuelLevel,
+                        odometer = odometer
                     )
                 }
             } else {
@@ -369,7 +380,9 @@ private fun DashboardScreen(
     coolant: Double?,
     voltage: Double?,
     load: Double?,
-    throttle: Double?
+    throttle: Double?,
+    fuelLevel: Double?,
+    odometer: Double?
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card {
@@ -386,6 +399,9 @@ private fun DashboardScreen(
             AnimatedGauge("Температура ОЖ", coolant, 130.0, "°C", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFF66BB6A))
             AnimatedGauge("Напряжение", voltage, 16.0, "В", Modifier.weight(1f), androidx.compose.ui.graphics.Color(0xFFFFCA28))
         }
+        Text("Топливо и пробег", style = MaterialTheme.typography.titleMedium)
+        DashboardMetric("Уровень топлива", fuelLevel, "%", 100.0)
+        DashboardMetric("Пробег автомобиля", odometer, "км", 500000.0)
         Text("Дополнительные показатели", style = MaterialTheme.typography.titleMedium)
         DashboardMetric("Нагрузка двигателя", load, "%", 100.0)
         DashboardMetric("Положение дросселя", throttle, "%", 100.0)
