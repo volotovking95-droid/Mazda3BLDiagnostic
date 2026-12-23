@@ -12,8 +12,8 @@ android {
         applicationId = "ru.mazda3bl.diagnostic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.7"
+        versionCode = 12
+        versionName = "0.3.8"
     }
 
     compileOptions {
@@ -23,6 +23,22 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file(System.getenv("MAZDA_KEYSTORE_PATH") ?: "signing/mazda3bl-release.jks")
+            storePassword = System.getenv("MAZDA_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("MAZDA_KEY_ALIAS")
+            keyPassword = System.getenv("MAZDA_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures { compose = true }
