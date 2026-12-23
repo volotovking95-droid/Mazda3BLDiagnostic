@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -26,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -520,7 +522,7 @@ private fun DashboardScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     ClusterGauge("x1000 r/min", rpm, 7000.0, "об/мин", Modifier.weight(1f), red, brightness, 7)
-                    ClusterGauge("km/h", speed, 220.0, "км/ч", Modifier.weight(1f), cyan, brightness, 220)
+                    ClusterGauge("km/h", speed, 220.0, "км/ч", Modifier.weight(1f), cyan, brightness, 22)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ClusterReadout("ОХЛАЖД. ЖИДКОСТЬ", coolant?.let { "${it.toInt()}°" } ?: "—", androidx.compose.ui.graphics.Color(0xFFFFA45B), Modifier.weight(1f))
