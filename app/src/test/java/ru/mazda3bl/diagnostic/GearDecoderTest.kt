@@ -19,7 +19,7 @@ class GearDecoderTest {
     }
 
     @Test fun highNibbleIsGearValue() {
-        assertEquals("1", decodeActualGear(listOf(0x80, 0x10, 0x00, 0x00)))
+        assertEquals("1/R", decodeActualGear(listOf(0x80, 0x10, 0x00, 0x00)))
         assertEquals("6", decodeActualGear(listOf(0x80, 0x60, 0x00, 0x00)))
         assertEquals("15", decodeActualGear(listOf(0x80, 0xF0, 0x00, 0x00)))
     }
