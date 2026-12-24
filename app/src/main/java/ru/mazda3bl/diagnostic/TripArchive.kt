@@ -59,7 +59,7 @@ internal object TripArchive {
 
     fun overview(dir: File): String {
         var usable=0
-        var maxSpeed=0.0
+        var maxSpeed:Double?=null
         var minVoltage:Double?=null
         var peakTemp:Double?=null
         var gearSamples=0
@@ -70,7 +70,7 @@ internal object TripArchive {
                 val value=f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEach
                 when(f[2]) {
                     "rpm" -> usable++
-                    "speed" -> { usable++; maxSpeed=maxOf(maxSpeed,value) }
+                    "speed" -> { usable++; maxSpeed=maxOf(maxSpeed ?: value,value) }
                     "ecuVoltage" -> minVoltage=minOf(minVoltage ?: value,value)
                     "coolant" -> peakTemp=maxOf(peakTemp ?: value,value)
                     "gearRatio" -> gearSamples++
@@ -79,7 +79,7 @@ internal object TripArchive {
         }
         if(usable==0) return "Нет измерений скорости и оборотов. Журнал поможет проверить соединение."
         return listOfNotNull("Измерений скорости и оборотов: $usable",
-            "Макс. скорость: ${maxSpeed.toInt()} км/ч",
+            maxSpeed?.let { "Макс. скорость: ${it.toInt()} км/ч" },
             peakTemp?.let { "Макс. температура ОЖ: ${it.toInt()} °C" },
             minVoltage?.let { "Мин. напряжение ЭБУ: %.2f В".format(it) },
             "Ответов с передаточным числом A4: $gearSamples").joinToString("\n")

@@ -36,8 +36,10 @@ class TripArchiveTest {
     }
     @Test fun missingData() {
         val dir=File(folder.root,"trip_100")
-        TripFiles(dir)
+        val data=TripFiles(dir)
         assertTrue(TripArchive.overview(dir).startsWith("Нет измерений"))
+        data.sample(100,mapOf("rpm" to 810.0))
+        assertFalse(TripArchive.overview(dir).contains("км/ч"))
         File(dir,"elm.tsv").delete()
         assertTrue(runCatching { TripArchive.prepare(dir,folder.root) }.isFailure)
         assertTrue(runCatching { TripArchive.prepare(folder.root,folder.root) }.isFailure)
