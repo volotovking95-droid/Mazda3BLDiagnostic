@@ -395,7 +395,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.6.1", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.6.4", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -443,6 +443,16 @@ private fun DiagnosticScreen(
                         brightness = dashboardBrightness,
                         onBrightnessChange = { dashboardBrightness = it }
                     )
+                    if (!demoMode) {
+                        Text(
+                            if (currentGear == null)
+                                "Передача: ЭБУ пока не передаёт данные по стандартному PID A4. Значение не подменяется расчётом."
+                            else
+                                "Передача по PID A4: $currentGear (для значения 1 стандарт не различает 1-ю и заднюю).",
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             } else if (selectedTab == 3) {
                 item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering, onDiscover = { scope.launch { discoverObdResponders() } }) }
