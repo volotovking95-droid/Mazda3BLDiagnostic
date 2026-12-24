@@ -190,7 +190,7 @@ private fun DiagnosticScreen(
             val t = readPid("05")
             if (t.isNotEmpty()) { coolant = "${t[0] - 40} °C"; coreResponses++ }
             // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
-            if (pollCycle % 4 == 0) currentGear = decodeActualGear(readPid("A4"))
+            if (pollCycle % 4 == 0) currentGear = decodeActualGearRatio(readPid("A4"))?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
 
             pollCycle = (pollCycle + 1) % 40
             val values = readings.toMutableMap()
@@ -446,9 +446,9 @@ private fun DiagnosticScreen(
                     if (!demoMode) {
                         Text(
                             if (currentGear == null)
-                                "Передача: ЭБУ пока не передаёт данные по стандартному PID A4. Значение не подменяется расчётом."
+                                "АКПП: коэффициент передачи по PID A4 пока недоступен. Номер передачи не подменяется расчётом."
                             else
-                                "Передача по PID A4: $currentGear (для значения 1 стандарт не различает 1-ю и заднюю).",
+                                "АКПП: фактическое передаточное отношение по PID A4 — $currentGear. Это не номер передачи.",
                             color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.bodySmall
                         )
