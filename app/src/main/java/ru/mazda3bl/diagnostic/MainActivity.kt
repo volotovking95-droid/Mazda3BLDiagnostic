@@ -54,7 +54,9 @@ class MainActivity : ComponentActivity() {
         val adapter = manager.adapter
 
         setContent {
-            var nightMode by remember { mutableStateOf(true) }
+            val prefs = remember { getSharedPreferences("diagnostic_settings", MODE_PRIVATE) }
+            var nightMode by remember { mutableStateOf(prefs.getBoolean("night", true)) }
+            LaunchedEffect(nightMode) { prefs.edit().putBoolean("night", nightMode).apply() }
             MaterialTheme(colorScheme = if (nightMode) darkColorScheme() else lightColorScheme()) {
                 DiagnosticScreen(
                     adapter = adapter,
@@ -92,7 +94,7 @@ private fun DiagnosticScreen(
     var sessionFiles by remember { mutableStateOf(sessionStore.list()) }
     var activeSession by remember { mutableStateOf<java.io.File?>(null) }
     var sessionPaused by remember { mutableStateOf(false) }
-    var autoSession by remember { mutableStateOf(false) }
+    var autoSession by remember { mutableStateOf(context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE).getBoolean("autoSession",false)) }
     var viewedSession by remember { mutableStateOf<java.io.File?>(null) }
     var viewedStats by remember { mutableStateOf<Map<String, SampleStats>>(emptyMap()) }
     var comparisonSession by remember { mutableStateOf<java.io.File?>(null) }
@@ -232,7 +234,16 @@ private fun DiagnosticScreen(
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var dashboardBrightness by remember { mutableFloatStateOf(1.0f) }
+    val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) }
+    var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.2f,1f)) }
+    var warningTemp by remember { mutableFloatStateOf(settings.getFloat("warningTemp",110f).coerceIn(100f,120f)) }
+    var warningVoltage by remember { mutableFloatStateOf(settings.getFloat("warningVoltage",12f).coerceIn(11f,13f)) }
+    var warningSound by remember { mutableStateOf(settings.getBoolean("warningSound",false)) }
+    var mil by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(dashboardBrightness,warningTemp,warningVoltage,warningSound,autoSession) {
+        settings.edit().putFloat("brightness",dashboardBrightness).putFloat("warningTemp",warningTemp)
+            .putFloat("warningVoltage",warningVoltage).putBoolean("warningSound",warningSound).putBoolean("autoSession",autoSession).apply()
+    }
     var demoMode by remember { mutableStateOf(false) }
     var demoScenario by remember { mutableStateOf(0) }
     var demoRpm by remember { mutableStateOf(850.0) }
@@ -308,7 +319,7 @@ private fun DiagnosticScreen(
 
     suspend fun readPid(pid: String): List<Int> {
         // Always probe core PCM PIDs even when another ECU supplied the support bitmap.
-        if (pid !in setOf("0C", "0D", "05") && supportedPids.isNotEmpty() && pid.toInt(16) !in supportedPids) return emptyList()
+        if (pid !in setOf("01", "0C", "0D", "05") && supportedPids.isNotEmpty() && pid.toInt(16) !in supportedPids) return emptyList()
         val response = command("01$pid")
         return decodeHexResponse(response, "41", pid)
     }
@@ -363,6 +374,7 @@ private fun DiagnosticScreen(
                 if (values["fuelRate"] == null) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
             }
             if (pollCycle % 10 == 0) {
+                mil = readPid("01").firstOrNull()?.let { (it and 128) != 0 }
                 val fuel = readPid("2F")
                 fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
             }
@@ -533,6 +545,7 @@ private fun DiagnosticScreen(
             Regex("(?:^|[^0-9A-F])44(?:$|[^0-9A-F])", RegexOption.IGNORE_CASE).containsMatchIn(line)
         }
         if (positive) {
+            mil = null
             storedDtcs = emptyList()
             pendingDtcs = emptyList()
             return "ЭБУ подтвердил очистку сохранённых и ожидающих кодов. Постоянные коды (Mode 0A) не удаляются этой командой."
@@ -652,6 +665,17 @@ private fun DiagnosticScreen(
         }
     }
 
+    val demoActive = demoMode && !connected
+    val alertTemp = if (demoActive) when(demoScenario) { 2 -> 115.0; 1 -> -10.0; 3 -> null; else -> 90.0 } else if (connected) coolant.removeSuffix(" °C").toDoubleOrNull() else null
+    val alertVoltage = if (demoActive) if(demoScenario == 4) 11.4 else 14.2 else if(connected) voltage.removeSuffix("V").trim().toDoubleOrNull() else null
+    val hotAlert = alertTemp?.let { it >= warningTemp } == true
+    val lowAlert = alertVoltage?.let { it < warningVoltage } == true
+    LaunchedEffect(hotAlert,lowAlert,warningSound,demoActive) {
+        if (warningSound && (hotAlert || lowAlert)) {
+            val tone = try { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,65) } catch (_: Exception) { null }
+            try { tone?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2,350); delay(400) } finally { tone?.release() }
+        }
+    }
     var fullDashboard by remember { mutableStateOf(false) }
     var landscapeDashboard by remember { mutableStateOf(false) }
     val activity = context as? android.app.Activity
@@ -686,6 +710,7 @@ private fun DiagnosticScreen(
                 consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["maf"], actualRpm, actualSpeed),
                 modifier = Modifier.fillMaxWidth().weight(1f), demoSweep = demo
             )
+            if (hotAlert || lowAlert) Text(listOfNotNull(if(hotAlert) "Высокая температура ОЖ" else null,if(lowAlert) "Низкое напряжение" else null).joinToString(" • "), color = androidx.compose.ui.graphics.Color(0xFFFF414A))
             Text(if (demo) "ДЕМО • не данные автомобиля" else if (connected) "OBD" else "OFFLINE", color = androidx.compose.ui.graphics.Color.White)
         }
         return
@@ -699,7 +724,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.7.1", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.8.0", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -760,10 +785,22 @@ private fun DiagnosticScreen(
                         maf = if (connected) readings["maf"] else null,
                         brightness = dashboardBrightness,
                         onBrightnessChange = { dashboardBrightness = it },
-                        demoFault = if (demoMode && !connected) demoScenario else 0
+                        demoFault = if (demoMode && !connected) demoScenario else 0,
+                        mil = if (demoActive) demoScenario == 5 else if(connected) mil else null,
+                        warningTemp = warningTemp, warningVoltage = warningVoltage
                     )
                     if (demoMode && !connected && demoScenario in 5..6) {
                         Text(if (demoScenario == 5) "ДЕМО: CHECK ENGINE • P0300" else "ДЕМО: АКПП • P0700", color = MaterialTheme.colorScheme.error)
+                    }
+                    var showWarnings by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { showWarnings = !showWarnings }) { Text("Настройки предупреждений") }
+                    if (showWarnings) {
+                        Text("Температура: ${warningTemp.toInt()} °C")
+                        Slider(value = warningTemp,onValueChange = { warningTemp = it },valueRange = 100f..120f,steps = 19)
+                        Text(String.format(java.util.Locale.US,"Напряжение: %.1f В",warningVoltage))
+                        Slider(value = warningVoltage,onValueChange = { warningVoltage = it },valueRange = 11f..13f,steps = 19)
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Switch(checked = warningSound,onCheckedChange = { warningSound = it }); Text("Звуковые предупреждения") }
+                        Text("Пользовательские пороги, не заводские нормы Mazda.")
                     }
                     if (!demoMode) {
                         Text(
@@ -1170,7 +1207,7 @@ private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
     rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
     load: Double?, throttle: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
-    fuelRate: Double?, maf: Double?, demoFault: Int,
+    fuelRate: Double?, maf: Double?, demoFault: Int, mil: Boolean?, warningTemp: Float, warningVoltage: Float,
     brightness: Float, onBrightnessChange: (Float) -> Unit
 ) {
     val silver = androidx.compose.ui.graphics.Color(0xFFE7EBEF)
@@ -1179,8 +1216,8 @@ private fun DashboardScreen(
     val blue = androidx.compose.ui.graphics.Color(0xFF42A5F5)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (connected || demoMode) {
-            if (coolant != null && coolant >= 110.0) Text("Высокая температура ОЖ: ${coolant.toInt()} °C", color = MaterialTheme.colorScheme.error)
-            if (voltage != null && voltage < 12.0) Text("Низкое измеренное напряжение: $voltage В", color = MaterialTheme.colorScheme.error)
+            if (coolant != null && coolant >= warningTemp) Text("Высокая температура ОЖ: ${coolant.toInt()} °C", color = MaterialTheme.colorScheme.error)
+            if (voltage != null && voltage < warningVoltage) Text("Низкое измеренное напряжение: $voltage В", color = MaterialTheme.colorScheme.error)
             if (rpm == null && speed == null && coolant == null) Text("Нет основных данных OBD", color = MaterialTheme.colorScheme.error)
         }
         Card(
@@ -1203,11 +1240,11 @@ private fun DashboardScreen(
                 }
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Text("CHECK", color = if (demoFault == 5) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, fontSize = 12.sp)
+                    Text(if(mil == null) "CHECK ?" else "CHECK", color = if (mil == true) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, fontSize = 12.sp)
                     Text("АКПП", color = if (demoFault == 6) red else muted, fontSize = 12.sp)
                     Text("ABS ?", color = muted, fontSize = 12.sp)
                     Text("МАСЛО ?", color = muted, fontSize = 12.sp)
-                    Text("АКБ", color = if (voltage != null && voltage < 12.0) red else muted, fontSize = 12.sp)
+                    Text("АКБ", color = if (voltage != null && voltage < warningVoltage) red else muted, fontSize = 12.sp)
                 }
                 Text("Серый — состояние лампы не подтверждено; АКБ — предупреждение по напряжению", color = muted, fontSize = 10.sp)
                 val consumption = instantFuelDisplay(fuelRate, maf, rpm, speed)
@@ -1800,7 +1837,14 @@ private fun SessionLineChart(points: List<Pair<Long, Double>>, comparison: List<
         fun point(p: Pair<Long, Double>) = Offset(((p.first - left) / span).toFloat() * size.width, size.height * (1f - ((p.second - low) / range).toFloat()))
         fun drawSeries(series: List<Pair<Long, Double>>, lineColor: androidx.compose.ui.graphics.Color) {
             series.zipWithNext().forEach { (x, y) ->
-                if (x.first.toDouble() in left..right && y.first.toDouble() in left..right) drawLine(lineColor, point(x), point(y), strokeWidth = 2.dp.toPx())
+                if (y.first.toDouble() >= left && x.first.toDouble() <= right && y.first > x.first) {
+                    val l = maxOf(left,x.first.toDouble()); val rr = minOf(right,y.first.toDouble())
+                    fun interpolated(t: Double): Offset {
+                        val v = x.second + (y.second-x.second)*(t-x.first)/(y.first-x.first)
+                        return Offset(((t-left)/span).toFloat()*size.width, size.height*(1f-((v-low)/range).toFloat()).coerceIn(0f,1f))
+                    }
+                    drawLine(lineColor,interpolated(l),interpolated(rr),strokeWidth = 2.dp.toPx())
+                }
             }
             if (series.size == 1 && series.first().first.toDouble() in left..right) drawCircle(lineColor, 3.dp.toPx(), point(series.first()))
         }
