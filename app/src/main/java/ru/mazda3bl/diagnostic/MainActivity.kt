@@ -359,7 +359,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.5.2", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.3", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -793,7 +793,7 @@ private fun MazdaIntegratedCluster(
         fun label(text: String, x: Float, y: Float, px: Float, color: Int, bold: Boolean = false) {
             native.drawText(text, x, y, paint(color, px, bold))
         }
-        fun gauge(cx: Float, cy: Float, r: Float, progress: Float, tach: Boolean) {
+        fun gauge(cx: Float, cy: Float, r: Float, progress: Float, tach: Boolean, valid: Boolean) {
             drawCircle(androidx.compose.ui.graphics.Color(0xFF020305), r * 1.10f, Offset(cx, cy))
             drawCircle(
                 brush = androidx.compose.ui.graphics.Brush.sweepGradient(
@@ -825,16 +825,18 @@ private fun MazdaIntegratedCluster(
             }
             if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.93f,cy-r*0.93f), androidx.compose.ui.geometry.Size(r*1.86f,r*1.86f), style=Stroke(r*0.035f))
             drawArc(white.copy(alpha=0.16f),135f,270f*progress,false,Offset(cx-r*0.88f,cy-r*0.88f),androidx.compose.ui.geometry.Size(r*1.76f,r*1.76f),style=Stroke(r*0.045f))
-            val a = Math.toRadians(135.0+270.0*progress)
-            val tip=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
-            val tail=Offset(cx-cos(a).toFloat()*r*0.17f,cy-sin(a).toFloat()*r*0.17f)
-            drawLine(white.copy(alpha=0.25f),tail,tip,7.dp.toPx(),StrokeCap.Round)
-            drawLine(white,tail,tip,2.7.dp.toPx(),StrokeCap.Round)
+            if (valid) {
+                val a = Math.toRadians(135.0+270.0*progress)
+                val tip=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
+                val tail=Offset(cx-cos(a).toFloat()*r*0.17f,cy-sin(a).toFloat()*r*0.17f)
+                drawLine(red.copy(alpha=0.24f),tail,tip,7.dp.toPx(),StrokeCap.Round)
+                drawLine(red,tail,tip,2.7.dp.toPx(),StrokeCap.Round)
+            }
             drawCircle(androidx.compose.ui.graphics.Color(0xFF05070A),r*0.095f,Offset(cx,cy))
             drawCircle(androidx.compose.ui.graphics.Color(0xFFBFC7D0),r*0.065f,Offset(cx,cy))
             drawCircle(androidx.compose.ui.graphics.Color(0xFF343D47),r*0.032f,Offset(cx,cy))
         }
-        fun miniGauge(cx: Float, cy: Float, r: Float, progress: Float, isTemp: Boolean) {
+        fun miniGauge(cx: Float, cy: Float, r: Float, progress: Float, isTemp: Boolean, valid: Boolean) {
             drawCircle(androidx.compose.ui.graphics.Color(0xFF020305),r*1.13f,Offset(cx,cy))
             drawCircle(androidx.compose.ui.graphics.Color(0xFF8F9AA5),r*1.08f,Offset(cx,cy),style=Stroke(r*0.08f))
             drawCircle(androidx.compose.ui.graphics.Color(0xFF0B1016),r,Offset(cx,cy))
@@ -845,9 +847,12 @@ private fun MazdaIntegratedCluster(
                 val p2=Offset(cx+cos(a).toFloat()*r*0.91f,cy+sin(a).toFloat()*r*0.91f)
                 drawLine(color,p1,p2,if(i%2==0)1.5.dp.toPx() else 0.8.dp.toPx(),StrokeCap.Round)
             }
-            val a=Math.toRadians(135.0+270.0*progress)
-            val tip=Offset(cx+cos(a).toFloat()*r*0.72f,cy+sin(a).toFloat()*r*0.72f)
-            drawLine(white,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
+            if (valid) {
+                val a=Math.toRadians(135.0+270.0*progress)
+                val tip=Offset(cx+cos(a).toFloat()*r*0.72f,cy+sin(a).toFloat()*r*0.72f)
+                drawLine(red.copy(alpha=0.20f),Offset(cx,cy),tip,4.dp.toPx(),StrokeCap.Round)
+                drawLine(white,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
+            }
             drawCircle(white,r*0.07f,Offset(cx,cy))
         }
 
@@ -876,8 +881,8 @@ private fun MazdaIntegratedCluster(
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
             topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
             cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-        gauge(w*0.255f,mainY,mainR,rpmProgress,true)
-        gauge(w*0.745f,mainY,mainR,speedProgress,false)
+        gauge(w*0.255f,mainY,mainR,rpmProgress,true,rpm != null)
+        gauge(w*0.745f,mainY,mainR,speedProgress,false,speed != null)
         label("x1000 об/мин",w*0.255f,h*0.735f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
         label("км/ч",w*0.745f,h*0.735f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
@@ -894,8 +899,8 @@ private fun MazdaIntegratedCluster(
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
         val miniY=h*0.805f
         val miniR=minOf(h*0.078f,w*0.061f)
-        miniGauge(w*0.31f,miniY,miniR,coolantProgress,true)
-        miniGauge(w*0.69f,miniY,miniR,fuelProgress,false)
+        miniGauge(w*0.31f,miniY,miniR,coolantProgress,true,coolant != null)
+        miniGauge(w*0.69f,miniY,miniR,fuelProgress,false,fuelLevel != null)
         label("C",w*0.31f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
         label("H",w*0.31f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(255,65,74),true)
         label("E",w*0.69f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
