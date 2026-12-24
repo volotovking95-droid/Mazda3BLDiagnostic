@@ -76,8 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-// PID 01 A4: support flag in byte 0; gear enum is the low nibble of byte 1.
+// PID 01 A4: support flag in byte 0; gear enum is the high nibble of byte 1.
 // 0 = neutral; 1..8 = reported forward gear. Reverse is not guessed from ambiguous values.
 private fun decodeActualGear(bytes: List<Int>): String? {
     if (bytes.size < 2 || (bytes[0] and 0x80) == 0) return null
@@ -89,6 +88,7 @@ private fun decodeActualGear(bytes: List<Int>): String? {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiagnosticScreen(
     adapter: BluetoothAdapter?,
