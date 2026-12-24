@@ -131,6 +131,7 @@ private fun DiagnosticScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var dashboardBrightness by remember { mutableFloatStateOf(1.0f) }
     var demoMode by remember { mutableStateOf(false) }
+    var demoScenario by remember { mutableStateOf(0) }
     var demoRpm by remember { mutableStateOf(850.0) }
     var demoSpeed by remember { mutableStateOf(0.0) }
     var pollCycle by remember { mutableIntStateOf(0) }
@@ -569,17 +570,27 @@ private fun DiagnosticScreen(
             }
             if (selectedTab == 0) {
                 item {
+                    if (demoMode && !connected) {
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                Text("Сценарий имитации (не данные автомобиля)")
+                                listOf("Обычная поездка", "Холодный запуск", "Перегрев", "Потеря данных PCM", "Низкое напряжение").forEachIndexed { index, name ->
+                                    TextButton(onClick = { demoScenario = index }) { Text((if (demoScenario == index) "● " else "○ ") + name) }
+                                }
+                            }
+                        }
+                    }
                     DashboardScreen(
                         connected = connected,
                         demoMode = demoMode,
                         onToggleDemo = { demoMode = !demoMode },
-                        rpm = if (demoMode && !connected) demoRpm else rpm.toDoubleOrNull(),
-                        speed = if (demoMode && !connected) demoSpeed else speed.toDoubleOrNull(),
-                        coolant = if (demoMode && !connected) 90.0 else coolant.removeSuffix(" °C").toDoubleOrNull(),
-                        voltage = if (demoMode && !connected) 14.2 else voltage.removeSuffix("V").trim().toDoubleOrNull(),
-                        gear = if (demoMode && !connected) "D" else currentGear,
-                        load = if (demoMode && !connected) 23.0 else readings["load"],
-                        throttle = if (demoMode && !connected) 8.5 else readings["throttle"],
+                        rpm = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> 1300.0; else -> demoRpm }) else rpm.toDoubleOrNull(),
+                        speed = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> 0.0; else -> demoSpeed }) else speed.toDoubleOrNull(),
+                        coolant = if (demoMode && !connected) (when (demoScenario) { 1 -> -10.0; 2 -> 115.0; 3 -> null; else -> 90.0 }) else coolant.removeSuffix(" °C").toDoubleOrNull(),
+                        voltage = if (demoMode && !connected) (if (demoScenario == 4) 11.4 else 14.2) else voltage.removeSuffix("V").trim().toDoubleOrNull(),
+                        gear = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> "P"; else -> "D" }) else currentGear,
+                        load = if (demoMode && !connected) (if (demoScenario == 3) null else 23.0) else readings["load"],
+                        throttle = if (demoMode && !connected) (if (demoScenario == 3) null else 8.5) else readings["throttle"],
                         fuelLevel = if (demoMode && !connected) 68.0 else fuelLevel,
                         odometer = if (demoMode && !connected) 184250.0 else odometer,
                         brightness = dashboardBrightness,
