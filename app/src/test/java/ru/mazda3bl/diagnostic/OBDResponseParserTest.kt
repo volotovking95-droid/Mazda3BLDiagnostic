@@ -66,7 +66,7 @@ class OBDResponseParserTest {
     fun skipsHeaderOnlyEcuAndUsesFirstCompletePidResponse() {
         assertEquals(
             listOf(0x1A, 0xF8),
-            decodeHexResponse("7E8 03 41 0C\\r\\n7E9 04 41 0C 1A F8", "41", "0C")
+            decodeHexResponse("7E8 03 41 0C\r\n7E9 04 41 0C 1A F8", "41", "0C")
         )
     }
 
