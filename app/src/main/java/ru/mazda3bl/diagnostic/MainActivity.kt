@@ -360,7 +360,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.5.7", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.8", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -784,8 +784,9 @@ private fun MazdaIntegratedCluster(
     rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?,
     brightness: Float, modifier: Modifier = Modifier
 ) {
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(420), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(420), label = "speed-needle").value
+    // Keep the large needles responsive to live OBD polling without visible stepping.
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(180), label = "rpm-needle").value
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(240), label = "speed-needle").value
     val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge").value
     val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge").value
 
@@ -857,9 +858,19 @@ private fun MazdaIntegratedCluster(
             drawCircle(androidx.compose.ui.graphics.Color(0xFF020305),r*1.13f,Offset(cx,cy))
             drawCircle(androidx.compose.ui.graphics.Color(0xFF8F9AA5),r*1.08f,Offset(cx,cy),style=Stroke(r*0.08f))
             drawCircle(androidx.compose.ui.graphics.Color(0xFF0B1016),r,Offset(cx,cy))
+            // Coolant scale gets distinct cold and overheating bands, matching the main tachometer redline.
+            if (isTemp) {
+                drawArc(blue,135f,145f,false,Offset(cx-r*0.84f,cy-r*0.84f),
+                    androidx.compose.ui.geometry.Size(r*1.68f,r*1.68f),style=Stroke(r*0.065f,cap=StrokeCap.Round))
+                drawArc(red,359f,46f,false,Offset(cx-r*0.84f,cy-r*0.84f),
+                    androidx.compose.ui.geometry.Size(r*1.68f,r*1.68f),style=Stroke(r*0.065f,cap=StrokeCap.Round))
+            } else {
+                drawArc(white.copy(alpha=0.55f),135f,270f,false,Offset(cx-r*0.84f,cy-r*0.84f),
+                    androidx.compose.ui.geometry.Size(r*1.68f,r*1.68f),style=Stroke(r*0.035f))
+            }
             for(i in 0..10) {
                 val a=Math.toRadians(135.0+270.0*i/10.0)
-                val color=if(isTemp && i<4) blue else if(isTemp && i>=8) red else silver
+                val color=if(isTemp && i<5) blue else if(isTemp && i>=8) red else silver
                 val p1=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
                 val p2=Offset(cx+cos(a).toFloat()*r*0.91f,cy+sin(a).toFloat()*r*0.91f)
                 drawLine(color,p1,p2,if(i%2==0)1.5.dp.toPx() else 0.8.dp.toPx(),StrokeCap.Round)
