@@ -780,7 +780,7 @@ private fun MazdaIntegratedCluster(
         val h = size.height
         val silver = androidx.compose.ui.graphics.Color(0xFFD8DDE2)
         val dimSilver = androidx.compose.ui.graphics.Color(0xFF89939D)
-        val red = androidx.compose.ui.graphics.Color(0xFFFF3545)
+        val whiteGlow = androidx.compose.ui.graphics.Color(0xFFF4F7FF)
         val face = androidx.compose.ui.graphics.Color(0xFF07090D)
         val native = drawContext.canvas.nativeCanvas
 
@@ -862,9 +862,9 @@ private fun MazdaIntegratedCluster(
                 style = Stroke(0.8.dp.toPx())
             )
 
-            // Red illuminated inner ring and white factory-style graduations.
+            // White illuminated inner ring and white factory-style graduations.
             drawArc(
-                color = red.copy(alpha = 0.22f),
+                color = whiteGlow.copy(alpha = 0.20f),
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -878,7 +878,7 @@ private fun MazdaIntegratedCluster(
             for (i in 0..totalTicks) {
                 val angle = Math.toRadians(135.0 + 270.0 * i / totalTicks)
                 val major = i % minorPerMajor == 0
-                val redZone = tachometer && i >= 33
+                val brightZone = tachometer && i >= 33
                 val outerR = radius * 0.86f
                 val innerR = radius * if (major) 0.70f else 0.79f
                 val p1 = Offset(
@@ -890,7 +890,7 @@ private fun MazdaIntegratedCluster(
                     cy + sin(angle).toFloat() * outerR
                 )
                 drawLine(
-                    color = if (redZone) red else silver.copy(alpha = if (major) 0.98f else 0.70f),
+                    color = if (brightZone) whiteGlow else silver.copy(alpha = if (major) 0.98f else 0.70f),
                     start = p1,
                     end = p2,
                     strokeWidth = if (major) 1.9.dp.toPx() else 0.85.dp.toPx(),
@@ -904,17 +904,17 @@ private fun MazdaIntegratedCluster(
                     val ty = cy + sin(angle).toFloat() * labelRadius + radius * 0.035f
                     drawLabel(
                         number, tx, ty, radius * 0.125f,
-                        if (redZone) android.graphics.Color.rgb(255, 75, 82)
+                        if (brightZone) android.graphics.Color.rgb(248, 250, 255)
                         else android.graphics.Color.rgb(238, 241, 244),
                         true
                     )
                 }
             }
 
-            // Redline band on the tachometer.
+            // Bright white high-rpm band on the tachometer.
             if (tachometer) {
                 drawArc(
-                    color = red.copy(alpha = 0.88f),
+                    color = whiteGlow.copy(alpha = 0.82f),
                     startAngle = 135f + 270f * 0.825f,
                     sweepAngle = 270f * 0.175f,
                     useCenter = false,
@@ -924,7 +924,7 @@ private fun MazdaIntegratedCluster(
                 )
             }
 
-            // Fine red needle with a counterweight, luminous tip and metal hub.
+            // Fine white illuminated needle with a counterweight, luminous tip and metal hub.
             val angle = Math.toRadians(135.0 + 270.0 * progress)
             val tip = Offset(
                 cx + cos(angle).toFloat() * radius * 0.69f,
@@ -934,8 +934,8 @@ private fun MazdaIntegratedCluster(
                 cx - cos(angle).toFloat() * radius * 0.18f,
                 cy - sin(angle).toFloat() * radius * 0.18f
             )
-            drawLine(red.copy(alpha = 0.25f), tail, tip, 7.dp.toPx(), StrokeCap.Round)
-            drawLine(red, tail, tip, 2.8.dp.toPx(), StrokeCap.Round)
+            drawLine(whiteGlow.copy(alpha = 0.30f), tail, tip, 7.dp.toPx(), StrokeCap.Round)
+            drawLine(whiteGlow, tail, tip, 2.8.dp.toPx(), StrokeCap.Round)
             drawCircle(androidx.compose.ui.graphics.Color(0xFF050608), radius * 0.095f, Offset(cx, cy))
             drawCircle(
                 brush = androidx.compose.ui.graphics.Brush.radialGradient(
