@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -89,6 +90,7 @@ private fun DiagnosticScreen(
     // ELM327 is a single-command/response channel: serialize all requests so
     // polling and manual diagnostics cannot consume each other's responses.
     val commandMutex = remember { Mutex() }
+    val pollMutex = remember { Mutex() }
     var devices by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
     var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
     var expanded by remember { mutableStateOf(false) }
@@ -126,6 +128,7 @@ private fun DiagnosticScreen(
     var lastSuccessfulPollAt by remember { mutableLongStateOf(0L) }
     var successfulPolls by remember { mutableIntStateOf(0) }
     var failedPolls by remember { mutableIntStateOf(0) }
+    var consecutiveFailures by remember { mutableIntStateOf(0) }
     var lastPollError by remember { mutableStateOf("Ожидание подключения") }
 
     fun loadPaired() {
@@ -150,8 +153,8 @@ private fun DiagnosticScreen(
             out.flush()
             val buffer = ByteArray(1024)
             val result = StringBuilder()
-            val deadline = System.currentTimeMillis() + 2500
-            while (System.currentTimeMillis() < deadline) {
+            val deadline = android.os.SystemClock.elapsedRealtime() + 2500
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
                 try {
                     val available = input.available()
                     if (available > 0) {
@@ -164,40 +167,46 @@ private fun DiagnosticScreen(
                     } else {
                         delay(15)
                     }
-                } catch (_: IOException) {
-                    break
+                } catch (e: IOException) {
+                    throw e
                 }
             }
+            if (!result.contains(">")) throw IOException("ELM327: нет завершённого ответа")
             result.toString().replace(">", "").trim()
         }
     }
 
     suspend fun readPid(pid: String): List<Int> {
+        if (supportedPids.isNotEmpty() && pid.toInt(16) !in supportedPids) return emptyList()
         val response = command("01$pid")
         return decodeHexResponse(response, "41", pid)
     }
 
     // Приоритетный быстрый опрос: основные стрелки читаются в каждом цикле.
     // Дополнительные PID опрашиваются по очереди, чтобы не перегружать ELM327.
-    suspend fun pollOnce() {
+    suspend fun pollOnce() = pollMutex.withLock {
+        if (!connected || discovering) return@withLock
         val cycleStartedAt = System.currentTimeMillis()
         var coreResponses = 0
         try {
             val r = readPid("0C")
-            if (r.size >= 2) { rpm = (((r[0] * 256) + r[1]) / 4).toString(); coreResponses++ }
+            rpm = if (r.size >= 2) { coreResponses++; (((r[0] * 256) + r[1]) / 4.0).toString() } else "--"
             val s = readPid("0D")
-            if (s.isNotEmpty()) { speed = s[0].toString(); coreResponses++ }
+            speed = if (s.isNotEmpty()) { coreResponses++; s[0].toString() } else "--"
             val t = readPid("05")
-            if (t.isNotEmpty()) { coolant = "${t[0] - 40} °C"; coreResponses++ }
+            coolant = if (t.isNotEmpty()) { coreResponses++; "${t[0] - 40} °C" } else "--"
             // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
             if (pollCycle % 4 == 0) currentGear = decodeActualGearRatio(readPid("A4"))?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
 
             pollCycle = (pollCycle + 1) % 40
             val values = readings.toMutableMap()
+            values.remove("rpm")
+            values.remove("coolant")
             rpm.toDoubleOrNull()?.let { values["rpm"] = it }
             coolant.removeSuffix(" °C").toDoubleOrNull()?.let { values["coolant"] = it }
 
             suspend fun add(pid: String, key: String, convert: (List<Int>) -> Double?) {
+                values.remove(key)
                 convert(readPid(pid))?.let { values[key] = it }
             }
             when (pollCycle % 8) {
@@ -212,7 +221,7 @@ private fun DiagnosticScreen(
             }
             if (pollCycle % 10 == 0) {
                 val fuel = readPid("2F")
-                fuel.firstOrNull()?.let { fuelLevel = it * 100.0 / 255.0 }
+                fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
             }
             if (pollCycle % 20 == 0) {
                 val v = command("ATRV").replace("V", "").trim()
@@ -227,19 +236,29 @@ private fun DiagnosticScreen(
                 odometer = if (odo.size >= 4) {
                     ((odo[0].toLong() shl 24) or (odo[1].toLong() shl 16) or
                         (odo[2].toLong() shl 8) or odo[3].toLong()).toDouble() / 10.0
-                } else odometer
+                } else null
             }
             readings = values
             pollDurationMs = System.currentTimeMillis() - cycleStartedAt
             if (coreResponses > 0) {
                 lastSuccessfulPollAt = System.currentTimeMillis()
                 successfulPolls++
+                consecutiveFailures = 0
+                status = "ЭБУ отвечает"
                 lastPollError = if (coreResponses == 3) "Связь стабильна" else "Частичный ответ: $coreResponses из 3 основных PID"
             } else {
                 failedPolls++
+                consecutiveFailures++
+                status = "Адаптер подключён, ЭБУ не отвечает"
                 lastPollError = "Нет ответа на основные PID"
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
+            currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
+            consecutiveFailures++
+            status = "Ошибка обмена с ЭБУ"
             pollDurationMs = System.currentTimeMillis() - cycleStartedAt
             failedPolls++
             lastPollError = e.message ?: "Неизвестная ошибка"
@@ -290,7 +309,7 @@ private fun DiagnosticScreen(
                 liveJob = scope.launch {
                     while (isActive && connected) {
                         pollOnce()
-                        if (isActive && connected && failedPolls > successfulPolls + 2) delay(300)
+                        if (isActive && connected && consecutiveFailures >= 3) delay(300)
                     }
                 }
             }
@@ -330,7 +349,7 @@ private fun DiagnosticScreen(
                 }
                 socket = newSocket
                 connected = true
-                status = "Подключено"
+                status = "Адаптер подключён, проверка ЭБУ"
                 log = "Адаптер подключён. Выполняю инициализацию ELM327…"
                 listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0").forEach { cmd ->
                     val response = command(cmd)
@@ -338,6 +357,17 @@ private fun DiagnosticScreen(
                 }
                 val support = command("0100")
                 pidSupport = support.ifBlank { "Нет ответа" }
+                supportedPids = emptySet()
+                val detected = linkedSetOf<Int>()
+                var base = 0
+                var page = support
+                for (index in 0 until 8) {
+                    if (index > 0) page = command("01" + base.toString(16).padStart(2, '0'))
+                    val decoded = decodeSupportedPids(page, base)
+                    detected.addAll(decoded)
+                    if (base + 0x20 in decoded && base < 0xE0) base += 0x20 else break
+                }
+                supportedPids = detected
                 log = "Инициализация завершена.\n0100: $support"
                 pollOnce()
                 liveJob?.cancel()
@@ -346,7 +376,7 @@ private fun DiagnosticScreen(
                         if (isActive && connected) pollOnce()
                         // Команды ELM327 сами задают длительность цикла. Небольшая пауза
                         // нужна только после серии ошибок, чтобы не забивать Bluetooth-буфер.
-                        if (isActive && connected && failedPolls > successfulPolls + 2) delay(300)
+                        if (isActive && connected && consecutiveFailures >= 3) delay(300)
                     }
                 }
                 connecting = false
@@ -367,6 +397,9 @@ private fun DiagnosticScreen(
         try { socket?.close() } catch (_: Exception) {}
         socket = null
         connected = false
+        rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
+        currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
+        supportedPids = emptySet(); consecutiveFailures = 0
         status = "Не подключено"
         log = "Соединение закрыто."
     }
@@ -488,7 +521,7 @@ private fun DiagnosticScreen(
                             ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
                         }
                         Text("Состояние: $status")
-                        Divider()
+                        HorizontalDivider()
                         Text("Мониторинг в реальном времени", style = MaterialTheme.typography.titleSmall)
                         Text("Длительность цикла: ${if (pollDurationMs > 0) "$pollDurationMs мс" else "—"}")
                         Text("Последний ответ: ${if (lastSuccessfulPollAt > 0) java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(lastSuccessfulPollAt)) else "нет данных"}")
@@ -632,7 +665,7 @@ private fun DiagnosticScreen(
                             if (allCodes.isEmpty()) Text("Коды пока не считаны. Нажми «Прочитать» во вкладке «Диагностика».")
                             else allCodes.forEach { (code, state) ->
                                 val info = dtcInfo(code)
-                                Divider()
+                                HorizontalDivider()
                                 Text("$code • $state", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                                 Text(info.title)
                                 Text("Возможные причины: " + info.causes, style = MaterialTheme.typography.bodySmall)
