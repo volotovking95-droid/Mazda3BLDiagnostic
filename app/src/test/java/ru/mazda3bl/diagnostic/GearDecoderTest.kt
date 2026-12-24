@@ -5,27 +5,20 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GearDecoderTest {
-    @Test fun unsupportedGearReturnsNull() {
-        assertNull(decodeActualGear(listOf(0x40, 0x10, 0x00, 0x00)))
+    @Test fun decodesTransmissionRatioInThousandths() {
+        assertEquals(3.5, decodeActualGearRatio(listOf(0x0D, 0xAC))!!, 0.000001)
+        assertEquals(1.0, decodeActualGearRatio(listOf(0x03, 0xE8))!!, 0.000001)
     }
 
-    @Test fun missingBytesReturnNull() {
-        assertNull(decodeActualGear(emptyList()))
-        assertNull(decodeActualGear(listOf(0x80)))
+    @Test fun rejectsMissingOrInvalidBytes() {
+        assertNull(decodeActualGearRatio(emptyList()))
+        assertNull(decodeActualGearRatio(listOf(0x0D)))
+        assertNull(decodeActualGearRatio(listOf(0x100, 0x00)))
+        assertNull(decodeActualGearRatio(listOf(0x0D, -1)))
     }
 
-    @Test fun zeroMeansNeutral() {
-        assertEquals("N", decodeActualGear(listOf(0x80, 0x00, 0x00, 0x00)))
-    }
-
-    @Test fun highNibbleIsGearValue() {
-        assertEquals("1/R", decodeActualGear(listOf(0x80, 0x10, 0x00, 0x00)))
-        assertEquals("6", decodeActualGear(listOf(0x80, 0x60, 0x00, 0x00)))
-        assertEquals("15", decodeActualGear(listOf(0x80, 0xF0, 0x00, 0x00)))
-    }
-
-    @Test fun invalidByteValuesReturnNull() {
-        assertNull(decodeActualGear(listOf(0x180, 0x10)))
-        assertNull(decodeActualGear(listOf(0x80, -1)))
+    @Test fun rejectsUnavailableOrInvalidSentinelValues() {
+        assertNull(decodeActualGearRatio(listOf(0x00, 0x00)))
+        assertNull(decodeActualGearRatio(listOf(0xFF, 0xFF)))
     }
 }
