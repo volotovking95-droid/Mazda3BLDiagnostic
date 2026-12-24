@@ -60,3 +60,9 @@ Android-проект на Kotlin + Jetpack Compose. Целевая конфиг�
 6. Распакуй artifact — внутри будет `app-debug.apk`.
 
 Это debug-сборка для тестирования, не релизная подписанная версия для публикации. APK не следует считать проверенным на реальном автомобиле до теста подключения.
+
+
+## Version 0.4.4
+- Analog-only speedometer: digital speed readout removed.
+- Faster prioritized live polling for core OBD-II values.
+- Added a Vehicle Modules tab with explicit queried/unqueried states.
