@@ -182,7 +182,8 @@ private fun DiagnosticScreen(
     }
 
     suspend fun readPid(pid: String): List<Int> {
-        if (supportedPids.isNotEmpty() && pid.toInt(16) !in supportedPids) return emptyList()
+        // Always probe core PCM PIDs even when another ECU supplied the support bitmap.
+        if (pid !in setOf("0C", "0D", "05") && supportedPids.isNotEmpty() && pid.toInt(16) !in supportedPids) return emptyList()
         val response = command("01$pid")
         return decodeHexResponse(response, "41", pid)
     }
@@ -229,11 +230,10 @@ private fun DiagnosticScreen(
                 fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
             }
             if (pollCycle % 20 == 0) {
-                val v = command("ATRV").replace("V", "").trim()
-                if (v.isNotBlank()) {
-                    voltage = v
-                    v.toDoubleOrNull()?.let { values["adapterVoltage"] = it }
-                }
+                val v = command("ATRV").replace("V", "").trim().toDoubleOrNull()
+                voltage = v?.toString() ?: "--"
+                values.remove("adapterVoltage")
+                v?.let { values["adapterVoltage"] = it }
                 add("42", "ecuVoltage") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 1000.0 else null }
             }
             if (pollCycle % 40 == 0) {
@@ -255,7 +255,10 @@ private fun DiagnosticScreen(
                 failedPolls++
                 consecutiveFailures++
                 status = "Адаптер подключён, ЭБУ не отвечает"
-                lastPollError = "Нет ответа на основные PID"
+                lastPollError = "Нет ответа на основные PID; проверь зажигание и журнал 010C/010D/0105"
+                if (consecutiveFailures >= 3) {
+                    currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -282,6 +285,7 @@ private fun DiagnosticScreen(
         discoveryStatus = "Опрос функционального OBD-II запроса 0100…"
         val wasPolling = liveJob?.isActive == true
         liveJob?.cancel()
+        liveJob?.join()
         liveJob = null
         try {
             command("ATH1")
@@ -366,7 +370,13 @@ private fun DiagnosticScreen(
                     val response = command(cmd)
                     log = "$cmd → ${response.ifBlank { "(нет ответа)" }}"
                 }
-                val support = command("0100")
+                var support = command("0100")
+                if (decodeSupportedPids(support, 0).isEmpty()) {
+                    // Mazda BL uses CAN; try ISO 15765-4 11-bit 500 kbit/s if auto detection fails.
+                    command("ATSP6")
+                    support = command("0100")
+                    if (decodeSupportedPids(support, 0).isEmpty()) command("ATSP0")
+                }
                 pidSupport = support.ifBlank { "Нет ответа" }
                 supportedPids = emptySet()
                 val detected = linkedSetOf<Int>()
