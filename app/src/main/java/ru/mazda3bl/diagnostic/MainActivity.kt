@@ -284,6 +284,7 @@ private fun DiagnosticScreen(
         if (!hasPermission()) { requestPermission(); return }
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
         if (connecting) return
+        demoMode = false
         connecting = true
         scope.launch {
             try {
@@ -359,7 +360,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.5.6", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.7", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -572,7 +573,7 @@ private fun DiagnosticScreen(
             }
             } else {
                 item { Text("Ошибки и неисправности", style = MaterialTheme.typography.titleLarge) }
-                item { Text("Считай DTC во вкладке «Диагностика». Здесь появятся найденные коды и вероятные причины.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+                item { Text("Считай DTC во вкладке «Данные». Здесь появятся найденные коды и вероятные причины.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
                 item {
                     Card {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -715,7 +716,7 @@ private fun DashboardScreen(
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).background(if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, androidx.compose.foundation.shape.CircleShape))
                         Text(if (connected) "OBD" else if (demoMode) "ДЕМО ВКЛ" else "OFFLINE", color = if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, style = MaterialTheme.typography.labelSmall)
-                        TextButton(onClick = onToggleDemo, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                        TextButton(onClick = onToggleDemo, enabled = !connected, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
                             Text(if (demoMode) "СТОП" else "ДЕМО", color = androidx.compose.ui.graphics.Color(0xFFFFB74D), style = MaterialTheme.typography.labelSmall)
                         }
                     }
