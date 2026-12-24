@@ -1226,7 +1226,7 @@ private fun MazdaIntegratedCluster(
     Canvas(modifier.graphicsLayer { alpha = brightness }) {
         val w = size.width
         val h = size.height
-        val silver = androidx.compose.ui.graphics.Color(0xFFE7EBEF)
+        val silver = androidx.compose.ui.graphics.Color(0xFFF2F2F2)
         val dim = androidx.compose.ui.graphics.Color(0xFF89939E)
         val white = androidx.compose.ui.graphics.Color(0xFFF7F9FC)
         val red = androidx.compose.ui.graphics.Color(0xFFFF414A)
@@ -1239,13 +1239,14 @@ private fun MazdaIntegratedCluster(
                 textAlign = align
                 textSize = px
                 typeface = android.graphics.Typeface.create("sans-serif-condensed", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-                setShadowLayer(px * 0.12f, 0f, 0f, color)
+                setShadowLayer(px * 0.045f, 0f, 0f, color)
             }
         fun label(text: String, x: Float, y: Float, px: Float, color: Int, bold: Boolean = false) {
             native.drawText(text, x, y, paint(color, px, bold))
         }
         fun gauge(cx: Float, cy: Float, r: Float, progress: Float, tach: Boolean, valid: Boolean) {
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF020305), r * 1.10f, Offset(cx, cy))
+            drawCircle(androidx.compose.ui.graphics.Color(0xFF010203), r * 1.13f, Offset(cx, cy))
+            drawCircle(brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF08090B), androidx.compose.ui.graphics.Color(0xFF44484C), androidx.compose.ui.graphics.Color(0xFF090A0B)), startY = cy-r, endY = cy+r), radius = r*1.10f, center = Offset(cx,cy))
             drawCircle(
                 brush = androidx.compose.ui.graphics.Brush.sweepGradient(
                     listOf(androidx.compose.ui.graphics.Color(0xFF5A646F), androidx.compose.ui.graphics.Color(0xFFE7EBEF), androidx.compose.ui.graphics.Color(0xFF626D78), androidx.compose.ui.graphics.Color(0xFFB8C1CA), androidx.compose.ui.graphics.Color(0xFF5A646F)),
@@ -1254,14 +1255,16 @@ private fun MazdaIntegratedCluster(
             )
             drawCircle(
                 brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    listOf(androidx.compose.ui.graphics.Color(0xFF252D36), androidx.compose.ui.graphics.Color(0xFF0A0E13), androidx.compose.ui.graphics.Color(0xFF030508)),
+                    listOf(androidx.compose.ui.graphics.Color(0xFF151719), androidx.compose.ui.graphics.Color(0xFF08090B), androidx.compose.ui.graphics.Color(0xFF030508)),
                     Offset(cx - r * 0.18f, cy - r * 0.22f), r * 1.25f
                 ), radius = r, center = Offset(cx, cy)
             )
             drawArc(white.copy(alpha = 0.22f), 135f, 270f, false, Offset(cx-r*0.88f,cy-r*0.88f), androidx.compose.ui.geometry.Size(r*1.76f,r*1.76f), style=Stroke(r*0.018f))
-            for (i in 0..40) {
-                val angle = Math.toRadians(135.0 + 270.0 * i / 40.0)
-                val major = i % 5 == 0
+            val ticks = if (tach) 40 else 48
+            val majorStep = if (tach) 5 else 4
+            for (i in 0..ticks) {
+                val angle = Math.toRadians(135.0 + 270.0 * i / ticks)
+                val major = i % majorStep == 0
                 val high = tach && i >= 33
                 val inner = r * if (major) 0.70f else 0.80f
                 val outer = r * 0.87f
@@ -1269,19 +1272,22 @@ private fun MazdaIntegratedCluster(
                 val p2 = Offset(cx + cos(angle).toFloat()*outer, cy + sin(angle).toFloat()*outer)
                 drawLine(if (high) red else silver.copy(alpha=if (major) 1f else 0.68f), p1, p2, if (major) 1.8.dp.toPx() else 0.85.dp.toPx(), StrokeCap.Round)
                 if (major) {
-                    val n = if (tach) (i/5).toString() else ((i/5)*30).toString()
+                    val n = if (tach) (i/majorStep).toString() else ((i/majorStep)*20).toString()
                     val lr = r*0.57f
-                    label(n, cx+cos(angle).toFloat()*lr, cy+sin(angle).toFloat()*lr+r*0.035f, r*0.13f, if(high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250), true)
+                    label(n, cx+cos(angle).toFloat()*lr, cy+sin(angle).toFloat()*lr+r*0.035f, r*(if(tach) 0.145f else 0.115f), if(high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250), true)
                 }
             }
             if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.93f,cy-r*0.93f), androidx.compose.ui.geometry.Size(r*1.86f,r*1.86f), style=Stroke(r*0.035f))
-            if (valid) drawArc(white.copy(alpha=0.16f),135f,270f*progress,false,Offset(cx-r*0.88f,cy-r*0.88f),androidx.compose.ui.geometry.Size(r*1.76f,r*1.76f),style=Stroke(r*0.045f))
+            // OEM-style fixed scale: no progress ring.
             if (valid) {
                 val a = Math.toRadians(135.0+270.0*progress)
                 val tip=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
                 val tail=Offset(cx-cos(a).toFloat()*r*0.17f,cy-sin(a).toFloat()*r*0.17f)
-                drawLine(red.copy(alpha=0.24f),tail,tip,7.dp.toPx(),StrokeCap.Round)
-                drawLine(red,tail,tip,2.7.dp.toPx(),StrokeCap.Round)
+                val side = Offset(-sin(a).toFloat()*r*0.026f, cos(a).toFloat()*r*0.026f)
+                val hub = Offset(cx, cy)
+                val needle = androidx.compose.ui.graphics.Path().apply { moveTo(tip.x,tip.y); lineTo(hub.x+side.x,hub.y+side.y); lineTo(tail.x,tail.y); lineTo(hub.x-side.x,hub.y-side.y); close() }
+                drawLine(red.copy(alpha=0.16f),tail,tip,5.dp.toPx(),StrokeCap.Round)
+                drawPath(needle, brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFFB31520), red, androidx.compose.ui.graphics.Color(0xFFFF7777)), start=tail,end=tip))
             }
             drawCircle(androidx.compose.ui.graphics.Color(0xFF05070A),r*0.095f,Offset(cx,cy))
             drawCircle(androidx.compose.ui.graphics.Color(0xFFBFC7D0),r*0.065f,Offset(cx,cy))
@@ -1293,9 +1299,9 @@ private fun MazdaIntegratedCluster(
             drawCircle(androidx.compose.ui.graphics.Color(0xFF0B1016),r,Offset(cx,cy))
             // Coolant scale gets distinct cold and overheating bands, matching the main tachometer redline.
             if (isTemp) {
-                drawArc(blue,135f,145f,false,Offset(cx-r*0.84f,cy-r*0.84f),
+                drawArc(blue,135f,144f,false,Offset(cx-r*0.84f,cy-r*0.84f),
                     androidx.compose.ui.geometry.Size(r*1.68f,r*1.68f),style=Stroke(r*0.065f,cap=StrokeCap.Round))
-                drawArc(red,359f,46f,false,Offset(cx-r*0.84f,cy-r*0.84f),
+                drawArc(red,369f,36f,false,Offset(cx-r*0.84f,cy-r*0.84f),
                     androidx.compose.ui.geometry.Size(r*1.68f,r*1.68f),style=Stroke(r*0.065f,cap=StrokeCap.Round))
             } else {
                 drawArc(white.copy(alpha=0.55f),135f,270f,false,Offset(cx-r*0.84f,cy-r*0.84f),
@@ -1303,7 +1309,7 @@ private fun MazdaIntegratedCluster(
             }
             for(i in 0..10) {
                 val a=Math.toRadians(135.0+270.0*i/10.0)
-                val color=if(isTemp && i<5) blue else if(isTemp && i>=8) red else silver
+                val color=if(isTemp && i<=5) blue else if(isTemp && i>=9) red else silver
                 val p1=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
                 val p2=Offset(cx+cos(a).toFloat()*r*0.91f,cy+sin(a).toFloat()*r*0.91f)
                 drawLine(color,p1,p2,if(i%2==0)1.5.dp.toPx() else 0.8.dp.toPx(),StrokeCap.Round)
@@ -1312,7 +1318,7 @@ private fun MazdaIntegratedCluster(
                 val a=Math.toRadians(135.0+270.0*progress)
                 val tip=Offset(cx+cos(a).toFloat()*r*0.72f,cy+sin(a).toFloat()*r*0.72f)
                 drawLine(red.copy(alpha=0.20f),Offset(cx,cy),tip,4.dp.toPx(),StrokeCap.Round)
-                drawLine(white,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
+                drawLine(red,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
             }
             drawCircle(white,r*0.07f,Offset(cx,cy))
         }
@@ -1344,15 +1350,15 @@ private fun MazdaIntegratedCluster(
             cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
         gauge(w*0.255f,mainY,mainR,rpmProgress,true,rpm != null)
         gauge(w*0.745f,mainY,mainR,speedProgress,false,speed != null)
-        label("x1000 об/мин",w*0.255f,h*0.735f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
-        label("км/ч",w*0.745f,h*0.735f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
+        label("x1000 об/мин",w*0.255f,mainY+mainR*0.52f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
+        label("км/ч",w*0.745f,mainY+mainR*0.52f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
         // Center display remains a live readout, not part of a static background.
-        val boxL=w*0.445f; val boxR=w*0.555f; val boxT=h*0.235f; val boxB=h*0.565f
+        val boxL=w*0.425f; val boxR=w*0.575f; val boxT=h*0.235f; val boxB=h*0.565f
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA7B4).copy(alpha=0.78f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
         label("MAZDA",w*0.5f,h*0.305f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
-        label(gear ?: "—",w*0.5f,h*0.405f,mainR*0.28f,android.graphics.Color.rgb(255,255,255),true)
+        label(gear ?: "—",w*0.5f,h*0.405f,mainR*(if((gear?.length ?: 0)>3) 0.13f else 0.28f),android.graphics.Color.rgb(255,255,255),true)
         label("ОДОМЕТР",w*0.5f,h*0.485f,mainR*0.085f,android.graphics.Color.rgb(137,147,158),true)
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
         label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
