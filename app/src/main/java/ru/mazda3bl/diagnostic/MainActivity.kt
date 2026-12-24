@@ -285,7 +285,7 @@ private fun DiagnosticScreen(
     }
 
     suspend fun discoverObdResponders() {
-        if (!connected || discovering) return
+        if (!connected || discovering || connecting) return
         discovering = true
         discoveryStatus = "Опрос функционального OBD-II запроса 0100…"
         val wasPolling = liveJob?.isActive == true
@@ -308,8 +308,10 @@ private fun DiagnosticScreen(
             command("ATH0")
             val compact = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
             val found = linkedSetOf<String>()
-            Regex("7E[89A-F][0-9A-F](?:[0-9A-F]{2})?4100").findAll(compact)
-                .forEach { match -> found.add(match.value.substring(0, 3)) }
+            raw.lineSequence().forEach { line ->
+                val frame = line.uppercase().replace(Regex("\\s+"), "")
+                Regex("^ (7E[89A-F])(?:06|6)?4100[0-9A-F]{8}(?:[0-9A-F]{2})*$".replace(" ", "")).matchEntire(frame)?.let { found.add(it.groupValues[1]) }
+            }
             ecuResponses = if (found.isNotEmpty()) found.map { it to "Ответ на OBD-II 0100" }
                 else if (compact.contains("4100")) listOf("ECU без CAN ID" to "Ответ 41 00 получен; источник не определён")
                 else emptyList()
@@ -343,12 +345,14 @@ private fun DiagnosticScreen(
         liveJob?.cancel()
         liveJob?.join()
         liveJob = null
+        var headerChanged = false
         try {
             val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
             if (protocol !in setOf("6", "8")) {
                 discoveryStatus = "Адресный опрос доступен только для 11-битного CAN; протокол $protocol"
                 return
             }
+            headerChanged = true
             check(command("ATH1").contains("OK", true))
             for (id in 0x7E0..0x7E7) {
                 val address = id.toString(16).uppercase()
@@ -358,7 +362,7 @@ private fun DiagnosticScreen(
                 val expected = (id + 8).toString(16).uppercase()
                 val confirmed = raw.lineSequence().any { line ->
                     val compact = line.uppercase().replace(Regex("\\s+"), "")
-                    compact.startsWith(expected) && compact.drop(3).contains("4100")
+                    Regex("^${expected}(?:06|6)?4100[0-9A-F]{8}(?:[0-9A-F]{2})*$").matches(compact)
                 }
                 addressedResponses = addressedResponses + (address to if (confirmed) "Ответ $expected подтверждён" else "Ответ не подтверждён")
             }
@@ -368,8 +372,10 @@ private fun DiagnosticScreen(
         finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 try {
+                    if (headerChanged && connected) {
                     check(command("ATSH7DF").contains("OK", true))
                     check(command("ATH0").contains("OK", true))
+                    }
                 } catch (_: Exception) {
                     connected = false
                     try { socket?.close() } catch (_: Exception) {}
@@ -629,8 +635,8 @@ private fun DiagnosticScreen(
                                         dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
                                     } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" }
                                 }
-                            }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Прочитать") }
-                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Сбросить") }
+                            }, enabled = connected && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Прочитать") }
+                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Сбросить") }
                         }
                         if (storedDtcs.isNotEmpty()) {
                             Text("Сохранённые ошибки", style = MaterialTheme.typography.labelLarge)
