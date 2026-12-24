@@ -88,4 +88,20 @@ class OBDResponseParserTest {
         assertEquals(listOf("P0133"), decodeDtcResponse("43 01 33 FF", "43"))
     }
 
+    @Test
+    fun decodesMode01SupportedPidBitmap() {
+        assertEquals((1..31).toSet(), decodeSupportedPids("41 00 FF FF FF FE", 0x00))
+    }
+
+    @Test
+    fun decodesSecondSupportedPidPage() {
+        assertEquals(setOf(0x21, 0x22, 0x40), decodeSupportedPids("41 20 C0 00 00 01", 0x20))
+    }
+
+    @Test
+    fun rejectsInvalidOrIncompletePidBitmap() {
+        assertTrue(decodeSupportedPids("NO DATA", 0x00).isEmpty())
+        assertTrue(decodeSupportedPids("41 00 FF FF", 0x00).isEmpty())
+        assertTrue(decodeSupportedPids("41 21 FF FF FF FF", 0x21).isEmpty())
+    }
 }
