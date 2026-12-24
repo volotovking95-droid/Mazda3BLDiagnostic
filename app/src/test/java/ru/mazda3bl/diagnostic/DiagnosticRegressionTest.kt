@@ -33,4 +33,16 @@ class DiagnosticRegressionTest {
     @Test fun zeroSpeedIsValid() {
         assertEquals(listOf(0), decodeHexResponse("41 0D 00", "41", "0D"))
     }
+    @Test fun mergesDtcReplies() {
+        assertEquals(listOf("P0300", "P0171"), decodeDtcResponse("43 01 03 00\r43 01 01 71", "43"))
+    }
+    @Test fun ignoresCanDtcPadding() {
+        assertEquals(listOf("P0300"), decodeDtcResponse("7E8 04 43 01 03 00 FF FF FF", "43"))
+    }
+    @Test fun rejectsIncompleteDtcCount() {
+        assertTrue(decodeDtcResponse("43 02 03 00", "43").isEmpty())
+    }
+    @Test fun deduplicatesDtcReplies() {
+        assertEquals(listOf("P0300"), decodeDtcResponse("43 03 00\r43 03 00", "43"))
+    }
 }
