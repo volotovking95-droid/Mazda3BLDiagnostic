@@ -79,7 +79,7 @@ class OBDResponseParserTest {
     fun skipsHeaderOnlyEcuAndUsesFirstCompleteDtcResponse() {
         assertEquals(
             listOf("P0133"),
-            decodeDtcResponse("7E8 03 43\\r\\n7E9 03 43 01 33", "43")
+            decodeDtcResponse("7E8 03 43\r\n7E9 03 43 01 33", "43")
         )
     }
 
