@@ -26,6 +26,15 @@ android {
     }
 
     signingConfigs {
+        val ciDebugKeystore = System.getenv("MAZDA_DEBUG_KEYSTORE_PATH")
+        if (!ciDebugKeystore.isNullOrBlank()) {
+            create("debugCi") {
+                storeFile = file(ciDebugKeystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         create("release") {
             storeFile = file(System.getenv("MAZDA_KEYSTORE_PATH") ?: "signing/mazda3bl-release.jks")
             storePassword = System.getenv("MAZDA_KEYSTORE_PASSWORD")
@@ -35,6 +44,11 @@ android {
     }
 
     buildTypes {
+        if (!System.getenv("MAZDA_DEBUG_KEYSTORE_PATH").isNullOrBlank()) {
+            getByName("debug") {
+                signingConfig = signingConfigs.getByName("debugCi")
+            }
+        }
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
