@@ -35,16 +35,27 @@ internal fun decodeHexResponse(raw: String, service: String, pid: String): List<
 
 internal fun decodeDtcResponse(raw: String, positiveResponse: String): List<String> {
     val marker = positiveResponse.uppercase()
-    val responseLine = raw.uppercase().lineSequence()
-        .map { it.replace(Regex("[^0-9A-F]"), "") }
-        .firstOrNull { line ->
-            val start = line.indexOf(marker)
-            start >= 0 && line.length >= start + marker.length + 4
-        } ?: return emptyList()
-    val start = responseLine.indexOf(marker)
-    val payload = responseLine.substring(start + marker.length)
+    val payloads = raw.uppercase().lineSequence().mapNotNull { line ->
+        val frame = line.trim().replace(Regex("\\s+"), "")
+        if (!frame.matches(Regex("[0-9A-F]+"))) return@mapNotNull null
+        // Headerless CAN responses include a DTC count byte; legacy replies may not.
+        val message = if (frame.matches(Regex("7E[89A-F][0-9A-F]+"))) {
+            val rest = frame.drop(3)
+            if (rest.length < 2) return@mapNotNull null
+            val length = rest.take(2).toInt(16)
+            if (length !in 2..7 || rest.length < 2 + length * 2) return@mapNotNull null
+            rest.drop(2).take(length * 2)
+        } else frame
+        if (!message.startsWith(marker)) return@mapNotNull null
+        val data = message.drop(marker.length)
+        if (data.length % 4 == 2) {
+            val count = data.take(2).toInt(16)
+            if (data.length != 2 + count * 4) return@mapNotNull null
+            data.drop(2)
+        } else if (data.length % 4 == 0) data else return@mapNotNull null
+    }.toList()
     val codes = mutableListOf<String>()
-    payload.chunked(4).forEach { chunk ->
+    payloads.flatMap { it.chunked(4) }.forEach { chunk ->
         if (chunk.length != 4) return@forEach
         val a = chunk.substring(0, 2).toIntOrNull(16) ?: return@forEach
         val b = chunk.substring(2, 4).toIntOrNull(16) ?: return@forEach
