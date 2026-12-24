@@ -40,4 +40,26 @@ class OBDResponseParserTest {
     fun returnsEmptyListWhenPositiveResponseIsMissing() {
         assertTrue(decodeDtcResponse("NO DATA", "43").isEmpty())
     }
+    @Test
+    fun pidParserDoesNotMixResponsesFromMultipleEcus() {
+        assertEquals(
+            listOf(0x1A, 0xF8),
+            decodeHexResponse("7E8 04 41 0C 1A F8\r\n7E9 04 41 0C 1B F9", "41", "0C")
+        )
+    }
+
+    @Test
+    fun dtcParserReadsOnlyFirstRespondingEcuFrame() {
+        assertEquals(
+            listOf("P0133"),
+            decodeDtcResponse("7E8 03 43 01 33\r\n7E9 03 43 01 34", "43")
+        )
+    }
+
+    @Test
+    fun parsersAcceptLowercaseHexResponses() {
+        assertEquals(listOf(0x1A, 0xF8), decodeHexResponse("41 0c 1a f8", "41", "0C"))
+        assertEquals(listOf("P0133"), decodeDtcResponse("43 01 33 00 00", "43"))
+    }
+
 }
