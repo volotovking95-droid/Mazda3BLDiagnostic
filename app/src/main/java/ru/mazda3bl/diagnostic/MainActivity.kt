@@ -679,7 +679,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.10.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.11.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -972,7 +972,12 @@ private fun DiagnosticScreen(
     }
     var fullDashboard by remember { mutableStateOf(false) }
     var landscapeDashboard by remember { mutableStateOf(false) }
-    val activity = context as? android.app.Activity
+    val activity = context as? android.app.Activity 
+    val road by TripService.state.collectAsState()
+    if (road.active) {
+        RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
+        return
+    }
     DisposableEffect(fullDashboard, landscapeDashboard, activity) {
         val window = activity?.window
         val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
@@ -1018,7 +1023,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.10.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.11.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -1150,7 +1155,8 @@ private fun DiagnosticScreen(
                         tank, { saveTank(it) },
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
-            } else if (selectedTab == 4) {
+            } else if (selectedTab == 4) { 
+                item { RoadExports(road.message) }
                 item {
                     Text("Сессии диагностики", style = MaterialTheme.typography.titleLarge)
                     Text(activeSession?.let { if (sessionPaused) "Запись на паузе" else "Запись: ${if (it.name.startsWith("demo_")) "ДЕМО" else "OBD"}" } ?: "Запись остановлена")
@@ -1281,7 +1287,30 @@ private fun DiagnosticScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
                         }
-                        Text("Состояние: $status")
+                        Text("Состояние: $status") 
+                        HorizontalDivider()
+                        Text("Сбор данных для диагностики",style=MaterialTheme.typography.titleMedium)
+                        Text("Выберите адаптер. Запускайте на стоянке с работающим двигателем. Дождитесь записи до начала движения. Режим использует отдельное соединение вместо Live.",style=MaterialTheme.typography.bodySmall)
+                        Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connecting && !readingCodes && !discovering,onClick={
+                            val device=selected
+                            if (!hasPermission()) requestPermission()
+                            else if(device!=null) {
+                                try {
+                                    val intent=android.content.Intent(context,TripService::class.java).putExtra("adapter",device.address)
+                                    disconnect()
+                                    demoMode=false
+                                    activeSession=null
+                                    sessionPaused=false
+                                    TripService.finishing=false
+                                    TripService.state.value=TripState(active=true,message="Запуск…")
+                                    context.startForegroundService(intent)
+                                } catch(e:Exception) {
+                                    TripService.state.value=TripState(message="Ошибка запуска: ${e.javaClass.simpleName}")
+                                }
+                            }
+                        }) { Text("Начать запись поездки") }
+                        Text("Внутри ZIP: параметры, отчёт и журнал обмена. При запуске текущая CSV-сессия завершается. Запись хранится на телефоне.",style=MaterialTheme.typography.bodySmall)
+                        RoadExports(road.message)
                         HorizontalDivider()
                         Text("Мониторинг в реальном времени", style = MaterialTheme.typography.titleSmall)
                         Text("Длительность цикла: ${if (pollDurationMs > 0) "$pollDurationMs мс" else "—"}")
@@ -1762,7 +1791,7 @@ private fun DashboardScreen(
 }
 
 @Composable
-private fun MazdaIntegratedCluster(
+internal fun MazdaIntegratedCluster(
     rangeKm: Int?, atf: Double?,
     rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
     brightness: Float, consumption: String, modifier: Modifier = Modifier, demoSweep: Boolean = false
