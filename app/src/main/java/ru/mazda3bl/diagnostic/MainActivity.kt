@@ -177,50 +177,6 @@ private fun DiagnosticScreen(
         return decodeHexResponse(response, "41", pid)
     }
 
-    suspend fun discoverObdResponders() {
-        if (!connected || discovering) return
-        discovering = true
-        discoveryStatus = "Опрос функционального OBD-II запроса 0100…"
-        val wasPolling = liveJob?.isActive == true
-        liveJob?.cancel()
-        liveJob = null
-        try {
-            command("ATH1")
-            val raw = command("0100")
-            command("ATH0")
-            val compact = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
-            val found = linkedSetOf<String>()
-            Regex("7E[89A-F][0-9A-F](?:[0-9A-F]{2})?4100").findAll(compact)
-                .forEach { match -> found.add(match.value.substring(0, 3)) }
-            ecuResponses = if (found.isNotEmpty()) found.map { it to "Ответ на OBD-II 0100" }
-                else if (compact.contains("4100")) listOf("ECU без CAN ID" to "Ответ 41 00 получен; источник не определён")
-                else emptyList()
-            discoveryStatus = when {
-                found.isNotEmpty() -> "Найдено ответивших адресов: ${found.size}. Это только ECU, ответившие на стандартный запрос 0100."
-                compact.contains("4100") -> "ЭБУ ответил, но ELM327 не передал CAN ID. Нельзя определить число блоков."
-                else -> "Ответ на 0100 не обнаружен. Это не доказывает отсутствие других блоков."
-            }
-            pidSupport = raw.ifBlank { pidSupport }
-        } catch (e: Exception) {
-            try { command("ATH0") } catch (_: Exception) {}
-            discoveryStatus = "Ошибка поиска: ${e.message ?: "нет данных"}"
-        } finally {
-            discovering = false
-            if (wasPolling && connected) {
-                liveJob = scope.launch {
-                    while (isActive && connected) {
-                        pollOnce()
-                        if (isActive && connected && failedPolls > successfulPolls + 2) delay(300)
-                    }
-                }
-            }
-        }
-    }
-
-    suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
-        return decodeDtcResponse(command(service), positiveResponse)
-    }
-
     // Приоритетный быстрый опрос: основные стрелки читаются в каждом цикле.
     // Дополнительные PID опрашиваются по очереди, чтобы не перегружать ELM327.
     suspend fun pollOnce() {
@@ -288,6 +244,51 @@ private fun DiagnosticScreen(
             log = "Ошибка чтения данных: $lastPollError"
         }
     }
+
+    suspend fun discoverObdResponders() {
+        if (!connected || discovering) return
+        discovering = true
+        discoveryStatus = "Опрос функционального OBD-II запроса 0100…"
+        val wasPolling = liveJob?.isActive == true
+        liveJob?.cancel()
+        liveJob = null
+        try {
+            command("ATH1")
+            val raw = command("0100")
+            command("ATH0")
+            val compact = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
+            val found = linkedSetOf<String>()
+            Regex("7E[89A-F][0-9A-F](?:[0-9A-F]{2})?4100").findAll(compact)
+                .forEach { match -> found.add(match.value.substring(0, 3)) }
+            ecuResponses = if (found.isNotEmpty()) found.map { it to "Ответ на OBD-II 0100" }
+                else if (compact.contains("4100")) listOf("ECU без CAN ID" to "Ответ 41 00 получен; источник не определён")
+                else emptyList()
+            discoveryStatus = when {
+                found.isNotEmpty() -> "Найдено ответивших адресов: ${found.size}. Это только ECU, ответившие на стандартный запрос 0100."
+                compact.contains("4100") -> "ЭБУ ответил, но ELM327 не передал CAN ID. Нельзя определить число блоков."
+                else -> "Ответ на 0100 не обнаружен. Это не доказывает отсутствие других блоков."
+            }
+            pidSupport = raw.ifBlank { pidSupport }
+        } catch (e: Exception) {
+            try { command("ATH0") } catch (_: Exception) {}
+            discoveryStatus = "Ошибка поиска: ${e.message ?: "нет данных"}"
+        } finally {
+            discovering = false
+            if (wasPolling && connected) {
+                liveJob = scope.launch {
+                    while (isActive && connected) {
+                        pollOnce()
+                        if (isActive && connected && failedPolls > successfulPolls + 2) delay(300)
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
+        return decodeDtcResponse(command(service), positiveResponse)
+    }
+
 
     fun connect() {
         if (!hasPermission()) { requestPermission(); return }
