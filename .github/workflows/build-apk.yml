@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest queued build when several commits are pushed in a batch.
+concurrency:
+  group: mazda3bl-apk-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
