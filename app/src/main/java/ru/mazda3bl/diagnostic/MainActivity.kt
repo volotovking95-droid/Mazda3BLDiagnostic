@@ -110,6 +110,7 @@ private fun DiagnosticScreen(
     var demoMode by remember { mutableStateOf(false) }
     var demoRpm by remember { mutableStateOf(850.0) }
     var demoSpeed by remember { mutableStateOf(0.0) }
+    var pollCycle by remember { mutableIntStateOf(0) }
 
     fun loadPaired() {
         if (!hasPermission()) { requestPermission(); return }
@@ -172,6 +173,8 @@ private fun DiagnosticScreen(
         return decodeDtcResponse(command(service), positiveResponse)
     }
 
+    // Приоритетный быстрый опрос: основные стрелки читаются в каждом цикле.
+    // Дополнительные PID опрашиваются по очереди, чтобы не перегружать ELM327.
     suspend fun pollOnce() {
         try {
             val r = readPid("0C")
@@ -180,33 +183,45 @@ private fun DiagnosticScreen(
             if (s.isNotEmpty()) speed = s[0].toString()
             val t = readPid("05")
             if (t.isNotEmpty()) coolant = "${t[0] - 40} °C"
-            val fuel = readPid("2F")
-            fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
-            val odo = readPid("A6")
-            odometer = if (odo.size >= 4) {
-                ((odo[0].toLong() shl 24) or (odo[1].toLong() shl 16) or
-                    (odo[2].toLong() shl 8) or odo[3].toLong()).toDouble() / 10.0
-            } else null
-            val v = command("ATRV").replace("V", "").trim()
-            if (v.isNotBlank()) voltage = v
-            val values = mutableMapOf<String, Double>()
+
+            pollCycle = (pollCycle + 1) % 40
+            val values = readings.toMutableMap()
             rpm.toDoubleOrNull()?.let { values["rpm"] = it }
             coolant.removeSuffix(" °C").toDoubleOrNull()?.let { values["coolant"] = it }
-            v.removeSuffix("V").trim().toDoubleOrNull()?.let { values["adapterVoltage"] = it }
+
             suspend fun add(pid: String, key: String, convert: (List<Int>) -> Double?) {
                 convert(readPid(pid))?.let { values[key] = it }
             }
-            add("04", "load") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
-            add("0F", "iat") { b -> b.firstOrNull()?.let { (it - 40).toDouble() } }
-            add("10", "maf") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 100.0 else null }
-            add("11", "throttle") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
-            add("0B", "map") { b -> b.firstOrNull()?.toDouble() }
-            add("06", "stft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
-            add("07", "ltft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
-            add("0E", "timing") { b -> b.firstOrNull()?.let { it / 2.0 - 64.0 } }
-            add("42", "ecuVoltage") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 1000.0 else null }
+            when (pollCycle % 8) {
+                1 -> add("04", "load") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
+                2 -> add("0F", "iat") { b -> b.firstOrNull()?.let { (it - 40).toDouble() } }
+                3 -> add("10", "maf") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 100.0 else null }
+                4 -> add("11", "throttle") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
+                5 -> add("0B", "map") { b -> b.firstOrNull()?.toDouble() }
+                6 -> add("06", "stft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
+                7 -> add("07", "ltft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
+                0 -> add("0E", "timing") { b -> b.firstOrNull()?.let { it / 2.0 - 64.0 } }
+            }
+            if (pollCycle % 10 == 0) {
+                val fuel = readPid("2F")
+                fuel.firstOrNull()?.let { fuelLevel = it * 100.0 / 255.0 }
+            }
+            if (pollCycle % 20 == 0) {
+                val v = command("ATRV").replace("V", "").trim()
+                if (v.isNotBlank()) {
+                    voltage = v
+                    v.toDoubleOrNull()?.let { values["adapterVoltage"] = it }
+                }
+                add("42", "ecuVoltage") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 1000.0 else null }
+            }
+            if (pollCycle % 40 == 0) {
+                val odo = readPid("A6")
+                odometer = if (odo.size >= 4) {
+                    ((odo[0].toLong() shl 24) or (odo[1].toLong() shl 16) or
+                        (odo[2].toLong() shl 8) or odo[3].toLong()).toDouble() / 10.0
+                } else odometer
+            }
             readings = values
-
         } catch (e: Exception) {
             log = "Ошибка чтения данных: ${e.message ?: "неизвестная ошибка"}"
         }
@@ -239,7 +254,7 @@ private fun DiagnosticScreen(
                 liveJob?.cancel()
                 liveJob = scope.launch {
                     while (isActive && connected) {
-                        delay(1200)
+                        delay(50)
                         if (isActive && connected) pollOnce()
                     }
                 }
@@ -300,6 +315,7 @@ private fun DiagnosticScreen(
                     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Приборная панель") })
                     Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Диагностика") })
                     Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Ошибки") })
+                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Блоки авто") })
                 }
             }
             if (selectedTab == 0) {
@@ -320,6 +336,8 @@ private fun DiagnosticScreen(
                         onBrightnessChange = { dashboardBrightness = it }
                     )
                 }
+            } else if (selectedTab == 3) {
+                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport) }
             } else if (selectedTab == 1) {
             item {
                 Card {
@@ -512,6 +530,69 @@ private fun DiagnosticScreen(
 }
 
 @Composable
+private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: String, pidSupport: String) {
+    val modules = listOf(
+        Triple("PCM / ECM", "Блок управления двигателем", true),
+        Triple("TCM", "Блок управления АКПП", false),
+        Triple("ABS / DSC", "Антиблокировочная система и стабилизация", false),
+        Triple("EPS", "Электроусилитель рулевого управления", false),
+        Triple("RCM / SRS", "Подушки безопасности и пассивная безопасность", false),
+        Triple("BCM", "Кузовная электроника", false),
+        Triple("IC", "Комбинация приборов", false),
+        Triple("HVAC", "Климатическая установка", false),
+        Triple("PDM", "Блок пассажирской двери", false),
+        Triple("DDM", "Блок водительской двери", false)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Состояние диагностической связи", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (adapterConnected) "ELM327: ПОДКЛЮЧЁН" else "ELM327: ОТКЛЮЧЁН",
+                    color = if (adapterConnected) androidx.compose.ui.graphics.Color(0xFF45D483) else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text("OBD-II Mode 01: ${if (adapterConnected) pidSupport else "нет соединения"}", style = MaterialTheme.typography.bodySmall)
+                Text("Важно: подключение адаптера не означает, что все блоки автомобиля опрошены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+        Text("Электронные блоки автомобиля", style = MaterialTheme.typography.titleLarge)
+        modules.forEach { (code, description, engine) ->
+            Card {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(code, style = MaterialTheme.typography.titleMedium)
+                        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                    val state = when {
+                        !adapterConnected -> "ОТКЛЮЧЁН"
+                        engine -> "OBD СВЯЗЬ ЕСТЬ"
+                        else -> "НЕ ОПРОШЕН"
+                    }
+                    val tint = when {
+                        !adapterConnected -> MaterialTheme.colorScheme.error
+                        engine -> androidx.compose.ui.graphics.Color(0xFF45D483)
+                        else -> androidx.compose.ui.graphics.Color(0xFFFFB74D)
+                    }
+                    Text(state, color = tint, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Card {
+            Text(
+                "Текущий стандартный ELM327/OBD-II подтверждает связь только с диагностикой силового агрегата. Для достоверного статуса TCM, ABS/DSC, SRS, BCM и остальных модулей потребуется адресный опрос Mazda-specific CAN/протоколом и совместимый адаптер. До такого опроса они отмечены «НЕ ОПРОШЕН», а не ошибочно «ОТКЛЮЧЁН».",
+                Modifier.padding(14.dp),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
 private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
     rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
@@ -606,7 +687,6 @@ private fun MazdaIntegratedCluster(
 ) {
     val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "rpm-needle").value
     val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "speed-needle").value
-    val speedNumber = androidx.compose.animation.core.animateIntAsState(speed?.toInt() ?: 0, tween(300), label = "speed-digital").value
     Canvas(modifier.graphicsLayer { alpha = brightness }) {
         val w = size.width
         val h = size.height
@@ -668,8 +748,6 @@ private fun MazdaIntegratedCluster(
         gauge(w * 0.715f, cy, radius, 240, speedProgress, false)
         text("x1000 r/min", w * 0.285f, h * 0.91f, radius * 0.105f, android.graphics.Color.LTGRAY)
         text("km/h", w * 0.715f, h * 0.91f, radius * 0.11f, android.graphics.Color.LTGRAY)
-        text(if (speed == null) "--" else speedNumber.toString(), w * 0.5f, h * 0.57f, h * 0.19f, android.graphics.Color.rgb(255, 67, 76), true)
-        text("km/h", w * 0.5f, h * 0.68f, h * 0.055f, android.graphics.Color.LTGRAY)
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFFBFC6CE).copy(alpha = 0.25f), Offset(w*0.435f,h*0.755f), androidx.compose.ui.geometry.Size(w*0.13f,2.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
     }
 }
