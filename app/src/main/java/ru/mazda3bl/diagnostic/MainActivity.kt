@@ -268,7 +268,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.4.0", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.4.2", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -577,7 +577,7 @@ private fun DashboardScreen(
 private fun MazdaIntegratedCluster(
     rpm: Double?, speed: Double?, brightness: Float, modifier: Modifier = Modifier
 ) {
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "rpm-needle").value
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "rpm-needle").value
     val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "speed-needle").value
     val speedNumber = androidx.compose.animation.core.animateIntAsState(speed?.toInt() ?: 0, tween(300), label = "speed-digital").value
     Canvas(modifier.graphicsLayer { alpha = brightness }) {
