@@ -1379,13 +1379,13 @@ private fun MazdaIntegratedCluster(
             scaleValues.forEach { value ->
                 val fraction = if (isTemp) (value + 20) / 150.0 else value / 100.0
                 val angle = Math.toRadians(135.0 + 270.0 * fraction)
-                val labelRadius = r * if (isTemp && value == 130) 0.43f else if (!isTemp && value % 20 != 0) 0.48f else 0.63f
+                val labelRadius = r * 1.36f
                 val ink = if (isTemp && value < 60) android.graphics.Color.rgb(66,165,245) else if (isTemp && value >= 110) android.graphics.Color.rgb(255,65,74) else android.graphics.Color.WHITE
-                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*labelRadius, cy + sin(angle).toFloat()*labelRadius+r*0.065f, r*(if(isTemp) 0.18f else 0.15f), ink, true)
+                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*labelRadius, cy + sin(angle).toFloat()*labelRadius+r*0.065f, r*(if(isTemp) 0.18f else 0.17f), ink, true)
             }
             if (valid) {
                 val a=Math.toRadians(135.0+270.0*progress)
-                val tip=Offset(cx+cos(a).toFloat()*r*0.43f,cy+sin(a).toFloat()*r*0.43f)
+                val tip=Offset(cx+cos(a).toFloat()*r*0.79f,cy+sin(a).toFloat()*r*0.79f)
                 drawLine(red.copy(alpha=0.20f),Offset(cx,cy),tip,4.dp.toPx(),StrokeCap.Round)
                 drawLine(red,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
             }
@@ -1438,7 +1438,7 @@ private fun MazdaIntegratedCluster(
         label(consumption,w*0.5f,h*0.58f,mainR*0.18f,android.graphics.Color.WHITE,true)
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
         val miniY=if(wide) h*0.79f else h*0.745f
-        val miniR=minOf(h*(if(wide) 0.105f else 0.145f),w*0.14f)
+        val miniR=minOf(h*(if(wide) 0.105f else 0.135f),w*0.125f)
         val tempX = w * if(wide) 0.40f else 0.27f
         val fuelX = w * if(wide) 0.60f else 0.73f
         miniGauge(tempX,miniY,miniR,if(sweeping) sweep.value else coolantProgress,true,sweeping || coolant != null)
