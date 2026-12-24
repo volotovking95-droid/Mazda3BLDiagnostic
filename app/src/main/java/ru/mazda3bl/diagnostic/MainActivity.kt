@@ -235,7 +235,7 @@ private fun DiagnosticScreen(
     var liveJob by remember { mutableStateOf<Job?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) }
-    var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.2f,1f)) }
+    var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.35f,1f)) }
     var warningTemp by remember { mutableFloatStateOf(settings.getFloat("warningTemp",110f).coerceIn(100f,120f)) }
     var warningVoltage by remember { mutableFloatStateOf(settings.getFloat("warningVoltage",12f).coerceIn(11f,13f)) }
     var warningSound by remember { mutableStateOf(settings.getBoolean("warningSound",false)) }
@@ -280,7 +280,7 @@ private fun DiagnosticScreen(
             out.flush()
             val buffer = ByteArray(1024)
             val result = StringBuilder()
-            val deadline = android.os.SystemClock.elapsedRealtime() + 2500
+            val deadline = android.os.SystemClock.elapsedRealtime() + if (cmd == "ATZ" || cmd == "0100") 8000L else 2500L
             while (android.os.SystemClock.elapsedRealtime() < deadline) {
                 try {
                     val available = input.available()
@@ -350,6 +350,8 @@ private fun DiagnosticScreen(
             rpm.toDoubleOrNull()?.let { fresh["rpm"] = it }
             speed.toDoubleOrNull()?.let { fresh["speed"] = it }
             coolant.removeSuffix(" °C").toDoubleOrNull()?.let { fresh["coolant"] = it }
+            values.remove("speed")
+            speed.toDoubleOrNull()?.let { values["speed"] = it }
             values.remove("rpm")
             values.remove("coolant")
             rpm.toDoubleOrNull()?.let { values["rpm"] = it }
@@ -576,12 +578,17 @@ private fun DiagnosticScreen(
                     val response = command(cmd)
                     log = "$cmd → ${response.ifBlank { "(нет ответа)" }}"
                 }
+                // Adaptive timing is optional on clone adapters; retain defaults if rejected.
+                command("ATAT1")
                 var support = command("0100")
                 if (decodeSupportedPids(support, 0).isEmpty()) {
                     // Mazda BL uses CAN; try ISO 15765-4 11-bit 500 kbit/s if auto detection fails.
                     command("ATSP6")
                     support = command("0100")
-                    if (decodeSupportedPids(support, 0).isEmpty()) command("ATSP0")
+                    if (decodeSupportedPids(support, 0).isEmpty()) {
+                        command("ATSP0")
+                        support = command("0100")
+                    }
                 }
                 pidSupport = support.ifBlank { "Нет ответа" }
                 supportedPids = emptySet()
@@ -1203,6 +1210,24 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
 
 // Dashboard redesign build trigger: 0.4.9
 @Composable
+private fun WarningGlyph(kind: String, caption: String, ink: androidx.compose.ui.graphics.Color) {
+    Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(28.dp,24.dp)) {
+            val w=size.width; val h=size.height; val sw=1.6.dp.toPx()
+            fun line(x:Float,y:Float,xx:Float,yy:Float) = drawLine(ink,Offset(w*x,h*y),Offset(w*xx,h*yy),sw,StrokeCap.Round)
+            fun rect(x:Float,y:Float,ww:Float,hh:Float) = drawRect(ink,Offset(w*x,h*y),androidx.compose.ui.geometry.Size(w*ww,h*hh),style=Stroke(sw))
+            when(kind) {
+                "engine" -> { rect(.22f,.30f,.58f,.48f); line(.32f,.18f,.65f,.18f); line(.48f,.18f,.48f,.30f); line(.12f,.40f,.12f,.68f); line(.12f,.54f,.22f,.54f); line(.80f,.40f,.92f,.40f); line(.92f,.40f,.92f,.68f); line(.92f,.68f,.80f,.68f) }
+                "battery" -> { rect(.12f,.27f,.76f,.55f); line(.25f,.18f,.35f,.18f); line(.65f,.18f,.75f,.18f); line(.24f,.53f,.40f,.53f); line(.60f,.53f,.76f,.53f); line(.68f,.44f,.68f,.62f) }
+                "oil" -> { rect(.20f,.40f,.44f,.36f); line(.20f,.42f,.08f,.30f); line(.64f,.40f,.91f,.24f); line(.91f,.24f,.64f,.66f); line(.32f,.28f,.52f,.28f); drawCircle(ink,w*.045f,Offset(w*.91f,h*.65f)) }
+                else -> { drawCircle(ink,h*.35f,Offset(w*.5f,h*.5f),style=Stroke(sw)); if(kind=="gear") { line(.5f,.28f,.5f,.54f); drawCircle(ink,w*.035f,Offset(w*.5f,h*.67f)) } else { line(.12f,.27f,.07f,.5f); line(.07f,.5f,.12f,.73f); line(.88f,.27f,.93f,.5f); line(.93f,.5f,.88f,.73f) } }
+            }
+        }
+        Text(caption,color=ink,fontSize=10.sp)
+    }
+}
+
+@Composable
 private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
     rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
@@ -1240,13 +1265,13 @@ private fun DashboardScreen(
                 }
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Text(if(mil == null) "CHECK ?" else "CHECK", color = if (mil == true) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, fontSize = 12.sp)
-                    Text("АКПП", color = if (demoFault == 6) red else muted, fontSize = 12.sp)
-                    Text("ABS ?", color = muted, fontSize = 12.sp)
-                    Text("МАСЛО ?", color = muted, fontSize = 12.sp)
-                    Text("АКБ", color = if (voltage != null && voltage < warningVoltage) red else muted, fontSize = 12.sp)
+                    WarningGlyph("engine", if(mil == null) "CHECK ?" else "CHECK", if(mil == true) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted)
+                    WarningGlyph("gear", "АКПП", if(demoFault == 6) red else muted)
+                    WarningGlyph("abs", "ABS ?", muted)
+                    WarningGlyph("oil", "МАСЛО ?", muted)
+                    WarningGlyph("battery", "АКБ", if(voltage != null && voltage < warningVoltage) red else muted)
                 }
-                Text("Серый — состояние лампы не подтверждено; АКБ — предупреждение по напряжению", color = muted, fontSize = 10.sp)
+                Text("Серый — лампа не активна или статус неизвестен; ? — нет данных. АКБ — порог напряжения.", color = muted, fontSize = 10.sp)
                 val consumption = instantFuelDisplay(fuelRate, maf, rpm, speed)
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
