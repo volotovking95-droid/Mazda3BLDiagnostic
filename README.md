@@ -66,3 +66,5 @@ Android-проект на Kotlin + Jetpack Compose. Целевая конфиг�
 - Analog-only speedometer: digital speed readout removed.
 - Faster prioritized live polling for core OBD-II values.
 - Added a Vehicle Modules tab with explicit queried/unqueried states.
+
+- Version 0.4.5: live polling cycle duration, last successful response time, success/failure counters, and connection quality status. Removed the fixed 50 ms loop delay; actual polling rate is now governed by adapter/ECU response time.
