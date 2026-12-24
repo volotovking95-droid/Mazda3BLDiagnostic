@@ -1,0 +1,4 @@
+<resources>
+    <color name="mazda_launcher_background">#0B1018</color>
+    <string name="mazda_launcher_name" translatable="false">Mazda 3 BL</string>
+</resources>
