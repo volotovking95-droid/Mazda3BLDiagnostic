@@ -121,9 +121,9 @@ internal fun trimNote(short: Double?, long: Double?, loop: Int?): String {
     val hint = when {
         sum > 10 -> "При устойчивом отклонении проверить подсос воздуха, MAF и давление топлива."
         sum < -10 -> "При устойчивом отклонении проверить форсунки, продувку EVAP и MAF."
-        else -> "Ориентир ±10 %."
+        else -> "Сумма в пределах условных ±10 %."
     }
-    return String.format(Locale.US,"STFT + LTFT = %+.1f %% • %s",sum,hint)
+    return String.format(Locale.US,"Эвристика • STFT + LTFT = %+.1f %% • %s",sum,hint)
 }
 
 internal class ExchangeHistory(private val limit: Int = 1500) {
@@ -136,3 +136,7 @@ internal class ExchangeHistory(private val limit: Int = 1500) {
     fun clear() = rows.clear()
     fun export() = "Unix_ms\tКоманда\tВремя_мс\tОтвет\n" + rows.joinToString("\n")
 }
+
+// Open-loop load/deceleration and fault modes do not justify assuming a stoichiometric mixture.
+internal fun usableMaf(maf: Double?, loop: Int?): Double? =
+    maf?.takeIf { it.isFinite() && it > 0.0 && (loop == null || loop == 2) }

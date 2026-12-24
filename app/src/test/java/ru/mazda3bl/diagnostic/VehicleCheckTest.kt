@@ -80,4 +80,10 @@ class VehicleCheckTest {
         assertFalse(trimNote(12.0,5.0,1).contains("MAF"))
         assertTrue(trimNote(12.0,5.0,2).contains("+17.0"))
     }
+    @Test fun noFalseFuelEstimate() {
+        for (loop in listOf(1,4,8,16)) assertNull(usableMaf(3.0,loop))
+        assertNull(usableMaf(0.0,2))
+        assertEquals(3.0,usableMaf(3.0,2)!!,0.0)
+        assertEquals(3.0,usableMaf(3.0,null)!!,0.0)
+    }
 }

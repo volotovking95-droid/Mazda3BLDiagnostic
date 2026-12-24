@@ -235,6 +235,7 @@ private fun DiagnosticScreen(
     var completedRequests by remember { mutableStateOf(0L) }
     var rpm by remember { mutableStateOf("--") }
     var speed by remember { mutableStateOf("--") }
+    var confirmedIdle by remember { mutableStateOf(false) }
     var currentGear by remember { mutableStateOf<String?>(null) }
     var coolant by remember { mutableStateOf("--") }
     var voltage by remember { mutableStateOf("--") }
@@ -387,6 +388,7 @@ private fun DiagnosticScreen(
             val r = readPid("0C")
             rpm = if (r.size >= 2) { coreResponses++; (((r[0] * 256) + r[1]) / 4.0).toString() } else "--"
             val s = readPid("0D")
+            if (s.firstOrNull() != 0) confirmedIdle = false
             speed = if (s.isNotEmpty()) { coreResponses++; s[0].toString() } else "--"
             val t = readPid("05")
             coolant = if (t.isNotEmpty()) { coreResponses++; "${t[0] - 40} °C" } else "--"
@@ -477,13 +479,21 @@ private fun DiagnosticScreen(
             }
             if (coreResponses == 0 && consecutiveFailures >= 2) { values.clear(); fresh.clear(); mil = null }
             val sampleMs = android.os.SystemClock.elapsedRealtime()
+            if (fresh["rpm"] == null || fresh["rpm"] == 0.0) {
+                rateTime = -10000L
+                mafTime = -10000L
+                fresh.remove("fuelRate")
+                fresh.remove("maf")
+            }
             if ("fuelRate" in fresh) rateTime = sampleMs
             if ("maf" in fresh) mafTime = sampleMs
             if (sampleMs - rateTime > 5000) values.remove("fuelRate")
             if (sampleMs - mafTime > 5000) values.remove("maf")
+            val fallback = usableMaf(values["maf"],values["fuelLoop"]?.toInt())
+            if (fallback == null) values.remove("fuelMaf") else values["fuelMaf"] = fallback
             drive = drive.sample(sampleMs, fresh["speed"], fresh["rpm"],
                 values["fuelRate"]?.takeIf { sampleMs-rateTime <= 5000 },
-                values["maf"]?.takeIf { sampleMs-mafTime <= 5000 })
+                fallback)
             readings = values
             saveSessionSample(false, fresh)
             sampleStats = sampleStats.toMutableMap().apply {
@@ -693,11 +703,21 @@ private fun DiagnosticScreen(
                 if (pid == "0D") continue
                 val bytes = decodeHexResponse(ask("01$pid"),"41",pid)
                 log.add("$label: " + (frameValue(pid,listOf(0)+bytes) ?: "нет данных"))
+                if (pid=="05" && bytes.isNotEmpty()) snapshot["coolant"]=bytes[0]-40.0
+                if (pid=="0C" && bytes.size>=2) snapshot["rpm"]=(bytes[0]*256+bytes[1])/4.0
                 if (pid in listOf("06","07") && bytes.isNotEmpty()) snapshot[pid] = (bytes[0]-128)*100.0/128
             }
             val loop = decodeHexResponse(ask("0103"),"41","03").firstOrNull()
             log.add(fuelLoop(loop))
-            log.add(trimNote(snapshot["06"], snapshot["07"], loop))
+            val fuelBytes = decodeHexResponse(ask("015E"),"41","5E")
+            if (fuelBytes.size >= 2) log.add(String.format(java.util.Locale.US,"Расход по ЭБУ: %.2f л/ч",(fuelBytes[0]*256+fuelBytes[1])*0.05))
+            else log.add("Прямой расход PID 5E недоступен. Оценка по MAF возможна не во всех режимах.")
+            log.add("Z6 ATX • прогретый холостой ход P/N: 700–800 об/мин, STFT ±25 %, LTFT около ±15 %.")
+            if (confirmedIdle && v==0 && (snapshot["coolant"] ?: 0.0)>=80 && (snapshot["rpm"] ?: 0.0) in 550.0..1000.0) {
+                val idle = snapshot.getValue("rpm")
+                log.add(String.format(java.util.Locale.US,"Отклонение от середины диапазона (750 об/мин): %+.1f %%",(idle-750)/7.5))
+                log.add(trimNote(snapshot["06"], snapshot["07"], loop))
+            } else log.add("Условия холостого хода не подтверждены. Сравнение пропущено.")
             val monitor = decodeHexResponse(ask("0101"),"41","01")
             if (monitor.size>=4) log.add("MIL: ${if (monitor[0] and 128 != 0) "вкл" else "выкл"} • DTC: ${monitor[0] and 127}")
             else log.add("MIL: нет данных")
@@ -758,6 +778,7 @@ private fun DiagnosticScreen(
         if (!hasPermission()) { requestPermission(); return }
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
         if (connecting || connected) return
+        confirmedIdle = false
         adapterCheck = ""
         if (!retry) {
             retries = 0
@@ -981,7 +1002,7 @@ private fun DiagnosticScreen(
                 fuelLevel = if (demo) demoFuel.toDouble() else fuelLevel, odometer = if (demo) 184250.0 else odometer,
                 gear = if (demo) simulatedGear else currentGear,
                 brightness = dashboardBrightness,
-                consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["maf"], actualRpm, actualSpeed),
+                consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["fuelMaf"], actualRpm, actualSpeed),
                 modifier = Modifier.fillMaxWidth().weight(1f), demoSweep = demo
             )
             if (hotAlert || lowAlert) Text(listOfNotNull(if(hotAlert) "Высокая температура ОЖ" else null,if(lowAlert) "Низкое напряжение" else null).joinToString(" • "), color = androidx.compose.ui.graphics.Color(0xFFFF414A))
@@ -1082,7 +1103,7 @@ private fun DiagnosticScreen(
                         fuelLevel = if (demoMode && !connected) demoFuel.toDouble() else fuelLevel,
                         odometer = if (demoMode && !connected) 184250.0 else odometer,
                         fuelRate = if (demoMode && !connected) (if (demoScenario == 3) null else if (demoScenario == 1) 1.5 else 0.8 + demoSpeed * 0.065) else if (connected) readings["fuelRate"] else null,
-                        maf = if (connected) readings["maf"] else null,
+                        maf = if (connected) readings["fuelMaf"] else null,
                         brightness = dashboardBrightness,
                         onBrightnessChange = { dashboardBrightness = it },
                         demoFault = if (demoMode && !connected) demoScenario else 0,
@@ -1382,7 +1403,7 @@ private fun DiagnosticScreen(
             }
             item {
                 Text("Расширенные параметры и оценка", style = MaterialTheme.typography.titleLarge)
-                Text("Справочные диапазоны предварительные. Для точной заводской оценки нужны условия измерения и проверка спецификаций Mazda.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                Text("Для Z6 указаны сервисные значения Mazda и отдельные ориентировочные диапазоны. Сравнение на холостом ходу доступно после подтверждения условий.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
             }
             item {
                 Card {
@@ -1401,7 +1422,17 @@ private fun DiagnosticScreen(
                         Text("Смесеобразование и история MIL",style=MaterialTheme.typography.titleMedium)
                         val loop = readings["fuelLoop"]?.toInt()
                         Text(fuelLoop(loop))
-                        Text(trimNote(readings["stft"],readings["ltft"],loop))
+                        Text(when {
+                            readings["fuelRate"] != null -> "Источник расхода: ЭБУ, PID 5E"
+                            readings["fuelMaf"] != null -> "Расход оценён по MAF"
+                            else -> "Нет актуальных данных расхода"
+                        })
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(checked=confirmedIdle,onCheckedChange={confirmedIdle=it},enabled=connected && speed=="0")
+                            Text("Подтверждаю P/N, прогретый двигатель и выключенный кондиционер",modifier=Modifier.weight(1f))
+                        }
+                        if (confirmedIdle && speed=="0" && (readings["coolant"] ?: 0.0)>=80 && (readings["rpm"] ?: 0.0) in 550.0..1000.0)
+                            Text(trimNote(readings["stft"],readings["ltft"],loop))
                         Text("Пробег с горящим CHECK: ${readings["milDistance"]?.toInt() ?: "—"} км")
                         Text("Прогревов после сброса: ${readings["warmUps"]?.toInt() ?: "—"}")
                     }
@@ -1409,9 +1440,9 @@ private fun DiagnosticScreen(
             }
             items(referenceParameters) { parameter ->
                 val value = readings[parameter.key]
-                val warmIdle = connected && (rpm.toDoubleOrNull()?.let { it in 550.0..1000.0 } == true) && speed.toDoubleOrNull() == 0.0 && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
+                val warmIdle = confirmedIdle && connected && (rpm.toDoubleOrNull()?.let { it in 550.0..1000.0 } == true) && speed.toDoubleOrNull() == 0.0 && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
                 val eligible = when(parameter.key) {
-                    "stft","ltft" -> connected && readings["fuelLoop"] == 2.0
+                    "stft","ltft" -> warmIdle && readings["fuelLoop"] == 2.0
                     "rpm","load","maf","map","throttle","timing" -> warmIdle
                     "coolant" -> connected && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
                     "ecuVoltage" -> connected && (rpm.toDoubleOrNull()?.let { it > 0 } == true)
@@ -2242,15 +2273,15 @@ private data class ReferenceParameter(
 )
 
 private val referenceParameters = listOf(
-    ReferenceParameter("rpm", "Обороты двигателя", "об/мин", 650.0, 850.0, 750.0, "Прогретый двигатель, P/N, кондиционер выключен", "Предварительный ориентир; сверить точную норму по сервисной документации."),
+    ReferenceParameter("rpm", "Обороты двигателя", "об/мин", 700.0, 800.0, 750.0, "Прогретый двигатель, P/N, кондиционер выключен", "Mazda Z6 ATX, Engine Technical Data. 750 об/мин — середина диапазона."),
     ReferenceParameter("coolant", "Температура охлаждающей жидкости", "°C", 85.0, 105.0, 95.0, "После полного прогрева", "Рабочий ориентир; включение вентилятора зависит от калибровки и условий."),
     ReferenceParameter("iat", "Температура воздуха на впуске", "°C", -20.0, 60.0, 20.0, "Сопоставлять с температурой окружающего воздуха", "Универсального процента отклонения нет; важна правдоподобность показания."),
-    ReferenceParameter("load", "Расчётная нагрузка двигателя", "%", 10.0, 35.0, 22.5, "Прогретый двигатель на холостом ходу", "Зависит от генератора, кондиционера и включённых потребителей."),
+    ReferenceParameter("load", "Расчётная нагрузка двигателя", "%", 10.0, 35.0, 20.0, "Прогретый двигатель на холостом ходу", "Mazda PCM Inspection: около 20 %. Границы 10–35 % ориентировочные."),
     ReferenceParameter("maf", "Расход воздуха MAF", "г/с", 2.0, 5.0, 3.5, "Прогретый двигатель на холостом ходу", "Общий диагностический ориентир для небольшого бензинового двигателя, не подтверждённая норма Mazda."),
     ReferenceParameter("map", "Абсолютное давление MAP", "кПа", 25.0, 40.0, 32.5, "Прогретый двигатель на холостом ходу, близко к уровню моря", "Зависит от высоты, фаз ГРМ и состояния двигателя."),
     ReferenceParameter("throttle", "Положение дросселя", "%", 0.0, 25.0, 12.5, "Холостой ход", "Процент OBD не равен механическому углу заслонки."),
-    ReferenceParameter("stft", "Краткосрочная коррекция топлива STFT", "%", -10.0, 10.0, 0.0, "Прогретый двигатель, замкнутый контур", "Устойчивый выход за ориентир требует проверки топливной системы и подсоса воздуха."),
-    ReferenceParameter("ltft", "Долгосрочная коррекция топлива LTFT", "%", -10.0, 10.0, 0.0, "Прогретый двигатель, замкнутый контур", "Сравнивать на холостом ходу и при повышенных оборотах."),
+    ReferenceParameter("stft", "Краткосрочная коррекция топлива STFT", "%", -25.0, 25.0, 0.0, "Mazda PCM Inspection • прогретый холостой ход, замкнутый контур", "Устойчивый выход за ориентир требует проверки топливной системы и подсоса воздуха."),
+    ReferenceParameter("ltft", "Долгосрочная коррекция топлива LTFT", "%", -15.0, 15.0, 0.0, "Mazda PCM Inspection • ориентир для прогретого холостого хода, замкнутый контур", "Сравнивать на холостом ходу и при повышенных оборотах."),
     ReferenceParameter("timing", "Угол опережения зажигания", "°", -10.0, 20.0, 5.0, "Прогретый двигатель на холостом ходу", "Динамический параметр; единичное значение не доказывает неисправность."),
     ReferenceParameter("ecuVoltage", "Напряжение по ЭБУ", "В", 13.5, 14.8, 14.2, "Двигатель работает", "При заглушенном двигателе диапазон другой; сравнить с мультиметром.")
 )
