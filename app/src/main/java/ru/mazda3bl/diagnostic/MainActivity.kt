@@ -246,6 +246,8 @@ private fun DiagnosticScreen(
     }
     var demoMode by remember { mutableStateOf(false) }
     var demoScenario by remember { mutableStateOf(0) }
+    var manualDemo by remember { mutableStateOf(false) }
+    var demoFuel by remember { mutableFloatStateOf(68f) }
     var demoRpm by remember { mutableStateOf(850.0) }
     var demoSpeed by remember { mutableStateOf(0.0) }
     var pollCycle by remember { mutableIntStateOf(0) }
@@ -379,6 +381,7 @@ private fun DiagnosticScreen(
                 mil = readPid("01").firstOrNull()?.let { (it and 128) != 0 }
                 val fuel = readPid("2F")
                 fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
+                values.remove("fuelLevel"); fuelLevel?.let { values["fuelLevel"]=it; fresh["fuelLevel"]=it }
             }
             if (pollCycle % 20 == 0) {
                 val v = command("ATRV").replace("V", "").trim().toDoubleOrNull()
@@ -651,20 +654,23 @@ private fun DiagnosticScreen(
     }
     DisposableEffect(Unit) { onDispose { liveJob?.cancel(); reconnectJob?.cancel(); try { socket?.close() } catch (_: Exception) {} } }
 
-    LaunchedEffect(demoMode, connected) {
+    LaunchedEffect(demoMode, connected, manualDemo) {
         if (demoMode && !connected) {
             var phase = 0
             while (demoMode && !connected) {
                 val wave = (kotlin.math.sin(phase * 0.022857142857) + 1.0) / 2.0
-                demoRpm = 850.0 + wave * 2850.0
-                demoSpeed = (kotlin.math.sin(phase * 0.010714285714).coerceAtLeast(0.0) * 118.0)
+                if (!manualDemo) {
+                    demoRpm = 850.0 + wave * 2850.0
+                    demoSpeed = (kotlin.math.sin(phase * 0.010714285714).coerceAtLeast(0.0) * 118.0)
+                }
                 if (phase % 10 == 0) {
                     val demoValues = when (demoScenario) {
                         3 -> emptyMap()
                         1 -> mapOf("rpm" to 1300.0, "speed" to 0.0, "coolant" to -10.0)
                         else -> mapOf("rpm" to demoRpm, "speed" to demoSpeed, "coolant" to if (demoScenario == 2) 115.0 else 90.0)
                     }
-                    saveSessionSample(true, demoValues + ("adapterVoltage" to if (demoScenario == 4) 11.4 else 14.2))
+                    val extras = if(demoScenario == 3) emptyMap() else mapOf("fuelRate" to if(demoScenario == 1) 1.5 else 0.8+demoSpeed*0.065, "load" to 23.0, "throttle" to 8.5)
+                    saveSessionSample(true, demoValues + extras + mapOf("adapterVoltage" to if (demoScenario == 4) 11.4 else 14.2, "fuelLevel" to demoFuel.toDouble(), "odometer" to 184250.0))
                 }
                 phase++
                 delay(100)
@@ -711,7 +717,7 @@ private fun DiagnosticScreen(
             MazdaIntegratedCluster(
                 rpm = actualRpm, speed = actualSpeed,
                 coolant = if (demo) when(demoScenario) { 1 -> -10.0; 2 -> 115.0; 3 -> null; else -> 90.0 } else coolant.removeSuffix(" °C").toDoubleOrNull(),
-                fuelLevel = if (demo) 68.0 else fuelLevel, odometer = if (demo) 184250.0 else odometer,
+                fuelLevel = if (demo) demoFuel.toDouble() else fuelLevel, odometer = if (demo) 184250.0 else odometer,
                 gear = if (demo) when(demoScenario) { 3 -> null; 1 -> "P"; else -> "D" } else currentGear,
                 brightness = dashboardBrightness,
                 consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["maf"], actualRpm, actualSpeed),
@@ -768,6 +774,16 @@ private fun DiagnosticScreen(
                         Card {
                             Column(Modifier.fillMaxWidth().padding(10.dp)) {
                                 Text("Сценарий имитации (не данные автомобиля)")
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Switch(checked = manualDemo,onCheckedChange = { manualDemo = it }); Text("Ручное управление") }
+                                if(manualDemo) {
+                                    Text("Обороты: ${demoRpm.toInt()} об/мин")
+                                    Slider(value=demoRpm.toFloat(),onValueChange={demoRpm=it.toDouble()},valueRange=0f..8000f)
+                                    Text("Скорость: ${demoSpeed.toInt()} км/ч")
+                                    Slider(value=demoSpeed.toFloat(),onValueChange={demoSpeed=it.toDouble()},valueRange=0f..240f)
+                                    Text("Топливо: ${demoFuel.toInt()}%")
+                                    Slider(value=demoFuel,onValueChange={demoFuel=it},valueRange=0f..100f)
+                                    Text("Сценарии холодного запуска и потери PCM имеют приоритет над ручными значениями.")
+                                }
                                 listOf("Обычная поездка", "Холодный запуск", "Перегрев", "Потеря данных PCM", "Низкое напряжение", "Ошибка двигателя", "Ошибка АКПП").forEachIndexed { index, name ->
                                     TextButton(onClick = { demoScenario = index }) { Text((if (demoScenario == index) "● " else "○ ") + name) }
                                 }
@@ -786,7 +802,7 @@ private fun DiagnosticScreen(
                         gear = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> "P"; else -> "D" }) else currentGear,
                         load = if (demoMode && !connected) (if (demoScenario == 3) null else 23.0) else readings["load"],
                         throttle = if (demoMode && !connected) (if (demoScenario == 3) null else 8.5) else readings["throttle"],
-                        fuelLevel = if (demoMode && !connected) 68.0 else fuelLevel,
+                        fuelLevel = if (demoMode && !connected) demoFuel.toDouble() else fuelLevel,
                         odometer = if (demoMode && !connected) 184250.0 else odometer,
                         fuelRate = if (demoMode && !connected) (if (demoScenario == 3) null else if (demoScenario == 1) 1.5 else 0.8 + demoSpeed * 0.065) else if (connected) readings["fuelRate"] else null,
                         maf = if (connected) readings["maf"] else null,
