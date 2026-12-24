@@ -95,7 +95,16 @@ class TripService : Service() {
             closeConnection()
             try { engine?.summary(reason) } catch(_:Exception) { reason="Не удалось записать сводку" }
             val n=engine?.count ?: 0
-            state.value=TripState(message="$reason • циклов с данными: $n",count=n)
+            val result = engine?.let { recorder ->
+                state.value=TripState(active=true,message="Подготовка ZIP…",count=n)
+                try {
+                    TripArchive.prepare(recorder.storage.dir,cacheDir)
+                    if(n>0) "ZIP готов" else "ZIP готов • проверьте соединение с ЭБУ"
+                } catch (_:Exception) {
+                    "Не удалось создать ZIP. Повторите в разделе «Сессии»."
+                }
+            }.orEmpty()
+            state.value=TripState(message="$reason • циклов с данными: $n\n$result",count=n)
             stopSelf()
         }
     }

@@ -13,7 +13,7 @@ internal class TripFiles(val dir: File) {
         check(dir.mkdirs()) { "Не создан каталог записи" }
         trace.writeText("unix_ms\telapsed_ms\tcommand\tlatency_ms\tresponse\n")
         samples.writeText("unix_ms,elapsed_ms,parameter,value\n")
-        report.writeText("Mazda 3 BL • 2010 • Z6 • FN4A-EL • 205/55 R16 • 0.11.0\nВремя UTC Unix в мс. elapsed_ms — от начала записи.\nВ CSV только новые измерения. gearRatio — PID A4, gearEstimate — оценка по отношению, -1 означает задний ход.\nОценка расхода по MAF отделена от прямого PID 5E. Пропуски не заполняются.\nНазначения CAN-адресов предварительные. Отсутствие кодов в ответе не подтверждает исправность.\n")
+        report.writeText("Mazda 3 BL • 2010 • Z6 • FN4A-EL • 205/55 R16 • 0.12.0\nВремя UTC Unix в мс. elapsed_ms — от начала записи.\nВ CSV только новые измерения. gearRatio — PID A4, gearEstimate — оценка по отношению, -1 означает задний ход.\nОценка расхода по MAF отделена от прямого PID 5E. Пропуски не заполняются.\nНазначения CAN-адресов предварительные. Отсутствие кодов в ответе не подтверждает исправность.\n")
     }
     fun event(t: Long, text: String) = report.appendText("[+$t мс] $text\n")
     fun command(t: Long, cmd: String, ms: Long, response: String) {
