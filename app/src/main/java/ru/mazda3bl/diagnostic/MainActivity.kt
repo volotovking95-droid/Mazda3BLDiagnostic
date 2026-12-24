@@ -766,70 +766,202 @@ private fun DashboardScreen(
 private fun MazdaIntegratedCluster(
     rpm: Double?, speed: Double?, brightness: Float, modifier: Modifier = Modifier
 ) {
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), tween(350), label = "speed-needle").value
+    val rpmProgress = animateFloatAsState(
+        ((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(),
+        animationSpec = tween(420), label = "rpm-needle"
+    ).value
+    val speedProgress = animateFloatAsState(
+        ((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(),
+        animationSpec = tween(420), label = "speed-needle"
+    ).value
+
     Canvas(modifier.graphicsLayer { alpha = brightness }) {
         val w = size.width
         val h = size.height
-        val panel = androidx.compose.ui.graphics.Color(0xFF080B10)
+        val silver = androidx.compose.ui.graphics.Color(0xFFD8DDE2)
+        val dimSilver = androidx.compose.ui.graphics.Color(0xFF89939D)
+        val red = androidx.compose.ui.graphics.Color(0xFFFF3545)
+        val face = androidx.compose.ui.graphics.Color(0xFF07090D)
+        val native = drawContext.canvas.nativeCanvas
+
+        fun drawLabel(value: String, x: Float, y: Float, px: Float, color: Int, bold: Boolean = false) {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = px
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-condensed",
+                    if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+                )
+                setShadowLayer(px * 0.16f, 0f, 0f, color)
+            }
+            native.drawText(value, x, y, paint)
+        }
+
+        // Molded dashboard binnacle with a subtle metallic upper edge.
         drawRoundRect(
             brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(androidx.compose.ui.graphics.Color(0xFF27313B), panel, androidx.compose.ui.graphics.Color(0xFF020305))
+                listOf(
+                    androidx.compose.ui.graphics.Color(0xFF39434D),
+                    androidx.compose.ui.graphics.Color(0xFF151B22),
+                    androidx.compose.ui.graphics.Color(0xFF05070A)
+                )
             ),
             size = size,
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx())
         )
         drawRoundRect(
-            color = androidx.compose.ui.graphics.Color(0xFF8D969F).copy(alpha = 0.55f),
-            size = androidx.compose.ui.geometry.Size(w, h),
+            color = androidx.compose.ui.graphics.Color(0xFF9AA4AE).copy(alpha = 0.48f),
+            size = size,
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
-            style = Stroke(1.2.dp.toPx())
+            style = Stroke(1.15.dp.toPx())
         )
-        val native = drawContext.canvas.nativeCanvas
-        fun text(value: String, x: Float, y: Float, px: Float, color: Int, bold: Boolean = false) {
-            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = color
-                textAlign = android.graphics.Paint.Align.CENTER
-                textSize = px
-                typeface = android.graphics.Typeface.create("sans-serif-condensed", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-            }
-            native.drawText(value, x, y, p)
-        }
-        fun gauge(cx: Float, cy: Float, radius: Float, max: Int, progress: Float, tach: Boolean) {
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF010203), radius * 1.04f, Offset(cx, cy))
-            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(androidx.compose.ui.graphics.Color(0xFF27313B), androidx.compose.ui.graphics.Color(0xFF080B10)), Offset(cx, cy), radius), radius, Offset(cx, cy), style = Stroke(3.dp.toPx()))
-            drawArc(androidx.compose.ui.graphics.Color(0xFFB7C0C9).copy(alpha = 0.7f), 135f, 270f, false, Offset(cx-radius*0.82f, cy-radius*0.82f), androidx.compose.ui.geometry.Size(radius*1.64f, radius*1.64f), style = Stroke(2.dp.toPx()))
-            val divisions = 40
-            for (i in 0..divisions) {
-                val angle = Math.toRadians(135.0 + 270.0 * i / divisions)
-                val major = i % 5 == 0
-                val outer = radius * 0.84f
-                val inner = radius * if (major) 0.68f else 0.77f
-                val p1 = Offset(cx + cos(angle).toFloat() * inner, cy + sin(angle).toFloat() * inner)
-                val p2 = Offset(cx + cos(angle).toFloat() * outer, cy + sin(angle).toFloat() * outer)
-                val hot = tach && i >= 31
-                drawLine(if (hot) androidx.compose.ui.graphics.Color(0xFFFF4650) else androidx.compose.ui.graphics.Color(0xFFE6E9ED), p1, p2, if (major) 1.8.dp.toPx() else 0.8.dp.toPx(), StrokeCap.Round)
+        drawLine(
+            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f),
+            Offset(w * 0.08f, h * 0.035f),
+            Offset(w * 0.92f, h * 0.035f),
+            1.dp.toPx()
+        )
+
+        fun gauge(cx: Float, cy: Float, radius: Float, progress: Float, tachometer: Boolean) {
+            val outer = radius * 1.10f
+            // Deep bezel and machined silver rim.
+            drawCircle(androidx.compose.ui.graphics.Color(0xFF010203), outer, Offset(cx, cy))
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.sweepGradient(
+                    listOf(
+                        androidx.compose.ui.graphics.Color(0xFF69737D),
+                        androidx.compose.ui.graphics.Color(0xFFE0E4E8),
+                        androidx.compose.ui.graphics.Color(0xFF59636D),
+                        androidx.compose.ui.graphics.Color(0xFFB8C0C8),
+                        androidx.compose.ui.graphics.Color(0xFF69737D)
+                    ),
+                    Offset(cx, cy)
+                ),
+                radius = outer * 0.985f,
+                center = Offset(cx, cy),
+                style = Stroke(radius * 0.055f)
+            )
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(
+                        androidx.compose.ui.graphics.Color(0xFF222A33),
+                        androidx.compose.ui.graphics.Color(0xFF0B0F14),
+                        face
+                    ),
+                    Offset(cx - radius * 0.18f, cy - radius * 0.25f),
+                    radius * 1.35f
+                ),
+                radius = radius,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                color = androidx.compose.ui.graphics.Color(0xFF75808B).copy(alpha = 0.55f),
+                radius = radius * 0.985f,
+                center = Offset(cx, cy),
+                style = Stroke(0.8.dp.toPx())
+            )
+
+            // Red illuminated inner ring and white factory-style graduations.
+            drawArc(
+                color = red.copy(alpha = 0.22f),
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = Offset(cx - radius * 0.87f, cy - radius * 0.87f),
+                size = androidx.compose.ui.geometry.Size(radius * 1.74f, radius * 1.74f),
+                style = Stroke(radius * 0.018f)
+            )
+            val majorDivisions = 8
+            val minorPerMajor = 5
+            val totalTicks = majorDivisions * minorPerMajor
+            for (i in 0..totalTicks) {
+                val angle = Math.toRadians(135.0 + 270.0 * i / totalTicks)
+                val major = i % minorPerMajor == 0
+                val redZone = tachometer && i >= 33
+                val outerR = radius * 0.86f
+                val innerR = radius * if (major) 0.70f else 0.79f
+                val p1 = Offset(
+                    cx + cos(angle).toFloat() * innerR,
+                    cy + sin(angle).toFloat() * innerR
+                )
+                val p2 = Offset(
+                    cx + cos(angle).toFloat() * outerR,
+                    cy + sin(angle).toFloat() * outerR
+                )
+                drawLine(
+                    color = if (redZone) red else silver.copy(alpha = if (major) 0.98f else 0.70f),
+                    start = p1,
+                    end = p2,
+                    strokeWidth = if (major) 1.9.dp.toPx() else 0.85.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
                 if (major) {
-                    val n = if (tach) (i / 5).toString() else (i / 5 * 30).toString()
-                    val tx = cx + cos(angle).toFloat() * radius * 0.56f
-                    val ty = cy + sin(angle).toFloat() * radius * 0.56f + 4.dp.toPx()
-                    text(n, tx, ty, radius * 0.105f, android.graphics.Color.rgb(230, 234, 238), true)
+                    val number = if (tachometer) (i / minorPerMajor).toString()
+                        else (i / minorPerMajor * 30).toString()
+                    val labelRadius = radius * 0.565f
+                    val tx = cx + cos(angle).toFloat() * labelRadius
+                    val ty = cy + sin(angle).toFloat() * labelRadius + radius * 0.035f
+                    drawLabel(
+                        number, tx, ty, radius * 0.125f,
+                        if (redZone) android.graphics.Color.rgb(255, 75, 82)
+                        else android.graphics.Color.rgb(238, 241, 244),
+                        true
+                    )
                 }
             }
+
+            // Redline band on the tachometer.
+            if (tachometer) {
+                drawArc(
+                    color = red.copy(alpha = 0.88f),
+                    startAngle = 135f + 270f * 0.825f,
+                    sweepAngle = 270f * 0.175f,
+                    useCenter = false,
+                    topLeft = Offset(cx - radius * 0.91f, cy - radius * 0.91f),
+                    size = androidx.compose.ui.geometry.Size(radius * 1.82f, radius * 1.82f),
+                    style = Stroke(radius * 0.035f)
+                )
+            }
+
+            // Fine red needle with a counterweight, luminous tip and metal hub.
             val angle = Math.toRadians(135.0 + 270.0 * progress)
-            val tip = Offset(cx + cos(angle).toFloat() * radius * 0.63f, cy + sin(angle).toFloat() * radius * 0.63f)
-            val tail = Offset(cx - cos(angle).toFloat() * radius * 0.12f, cy - sin(angle).toFloat() * radius * 0.12f)
-            drawLine(androidx.compose.ui.graphics.Color(0xFFFF303B).copy(alpha = 0.28f), tail, tip, 6.dp.toPx(), StrokeCap.Round)
-            drawLine(androidx.compose.ui.graphics.Color(0xFFFF4650), tail, tip, 2.4.dp.toPx(), StrokeCap.Round)
-            drawCircle(androidx.compose.ui.graphics.Color(0xFFD8DDE2), radius * 0.055f, Offset(cx, cy))
+            val tip = Offset(
+                cx + cos(angle).toFloat() * radius * 0.69f,
+                cy + sin(angle).toFloat() * radius * 0.69f
+            )
+            val tail = Offset(
+                cx - cos(angle).toFloat() * radius * 0.18f,
+                cy - sin(angle).toFloat() * radius * 0.18f
+            )
+            drawLine(red.copy(alpha = 0.25f), tail, tip, 7.dp.toPx(), StrokeCap.Round)
+            drawLine(red, tail, tip, 2.8.dp.toPx(), StrokeCap.Round)
+            drawCircle(androidx.compose.ui.graphics.Color(0xFF050608), radius * 0.095f, Offset(cx, cy))
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(androidx.compose.ui.graphics.Color(0xFFF0F2F4), androidx.compose.ui.graphics.Color(0xFF747E88), androidx.compose.ui.graphics.Color(0xFF242B33)),
+                    Offset(cx - radius * 0.02f, cy - radius * 0.02f),
+                    radius * 0.10f
+                ),
+                radius = radius * 0.075f,
+                center = Offset(cx, cy)
+            )
         }
-        val cy = h * 0.48f
-        val radius = minOf(h * 0.40f, w * 0.235f)
-        gauge(w * 0.285f, cy, radius, 8, rpmProgress, true)
-        gauge(w * 0.715f, cy, radius, 240, speedProgress, false)
-        text("x1000 r/min", w * 0.285f, h * 0.91f, radius * 0.105f, android.graphics.Color.LTGRAY)
-        text("km/h", w * 0.715f, h * 0.91f, radius * 0.11f, android.graphics.Color.LTGRAY)
-        drawRoundRect(androidx.compose.ui.graphics.Color(0xFFBFC6CE).copy(alpha = 0.25f), Offset(w*0.435f,h*0.755f), androidx.compose.ui.geometry.Size(w*0.13f,2.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+
+        val cy = h * 0.455f
+        val radius = minOf(h * 0.405f, w * 0.225f)
+        gauge(w * 0.265f, cy, radius, rpmProgress, true)
+        gauge(w * 0.735f, cy, radius, speedProgress, false)
+
+        // Small center divider and the units sit directly beneath their own dials.
+        drawLine(
+            dimSilver.copy(alpha = 0.32f),
+            Offset(w * 0.5f, h * 0.17f),
+            Offset(w * 0.5f, h * 0.70f),
+            1.dp.toPx()
+        )
+        drawLabel("x1000 r/min", w * 0.265f, h * 0.925f, radius * 0.105f, android.graphics.Color.LTGRAY)
+        drawLabel("km/h", w * 0.735f, h * 0.925f, radius * 0.115f, android.graphics.Color.LTGRAY)
     }
 }
 
