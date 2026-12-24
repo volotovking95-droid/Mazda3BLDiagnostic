@@ -107,6 +107,9 @@ private fun DiagnosticScreen(
     var liveJob by remember { mutableStateOf<Job?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var dashboardBrightness by remember { mutableFloatStateOf(1.0f) }
+    var demoMode by remember { mutableStateOf(false) }
+    var demoRpm by remember { mutableStateOf(850.0) }
+    var demoSpeed by remember { mutableStateOf(0.0) }
 
     fun loadPaired() {
         if (!hasPermission()) { requestPermission(); return }
@@ -129,14 +132,19 @@ private fun DiagnosticScreen(
         out.flush()
         val buffer = ByteArray(1024)
         val result = StringBuilder()
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < 3000) {
+        val deadline = System.currentTimeMillis() + 2500
+        while (System.currentTimeMillis() < deadline) {
             try {
-                val count = input.read(buffer)
-                if (count > 0) {
-                    val part = String(buffer, 0, count, Charsets.US_ASCII)
-                    result.append(part)
-                    if (part.contains(">") || result.contains(">")) break
+                val available = input.available()
+                if (available > 0) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, available))
+                    if (count > 0) {
+                        val part = String(buffer, 0, count, Charsets.US_ASCII)
+                        result.append(part)
+                        if (part.contains(">") || result.contains(">")) break
+                    }
+                } else {
+                    delay(15)
                 }
             } catch (_: IOException) {
                 break
@@ -259,6 +267,19 @@ private fun DiagnosticScreen(
 
     DisposableEffect(Unit) { onDispose { liveJob?.cancel(); try { socket?.close() } catch (_: Exception) {} } }
 
+    LaunchedEffect(demoMode, connected) {
+        if (demoMode && !connected) {
+            var phase = 0
+            while (demoMode && !connected) {
+                val wave = (kotlin.math.sin(phase * 0.16) + 1.0) / 2.0
+                demoRpm = 850.0 + wave * 2850.0
+                demoSpeed = (kotlin.math.sin(phase * 0.075).coerceAtLeast(0.0) * 118.0)
+                phase++
+                delay(700)
+            }
+        }
+    }
+
     Surface(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp),
@@ -285,8 +306,10 @@ private fun DiagnosticScreen(
                 item {
                     DashboardScreen(
                         connected = connected,
-                        rpm = rpm.toDoubleOrNull(),
-                        speed = speed.toDoubleOrNull(),
+                        demoMode = demoMode,
+                        onToggleDemo = { demoMode = !demoMode },
+                        rpm = if (demoMode && !connected) demoRpm else rpm.toDoubleOrNull(),
+                        speed = if (demoMode && !connected) demoSpeed else speed.toDoubleOrNull(),
                         coolant = coolant.removeSuffix(" °C").toDoubleOrNull(),
                         voltage = voltage.removeSuffix("V").trim().toDoubleOrNull(),
                         load = readings["load"],
@@ -490,7 +513,8 @@ private fun DiagnosticScreen(
 
 @Composable
 private fun DashboardScreen(
-    connected: Boolean, rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
+    connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
+    rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
     load: Double?, throttle: Double?, fuelLevel: Double?, odometer: Double?,
     brightness: Float, onBrightnessChange: (Float) -> Unit
 ) {
@@ -504,8 +528,11 @@ private fun DashboardScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("MAZDA 3", color = silver, style = MaterialTheme.typography.labelLarge, letterSpacing = 3.sp)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(7.dp).background(if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else muted, androidx.compose.foundation.shape.CircleShape))
-                        Text(if (connected) "OBD" else "OFFLINE", color = if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else muted, style = MaterialTheme.typography.labelSmall)
+                        Box(Modifier.size(7.dp).background(if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, androidx.compose.foundation.shape.CircleShape))
+                        Text(if (connected) "OBD" else if (demoMode) "ДЕМО" else "OFFLINE", color = if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = onToggleDemo, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                            Text(if (demoMode) "ВЫКЛ. ДЕМО" else "ДЕМО", color = androidx.compose.ui.graphics.Color(0xFFFFB74D), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
