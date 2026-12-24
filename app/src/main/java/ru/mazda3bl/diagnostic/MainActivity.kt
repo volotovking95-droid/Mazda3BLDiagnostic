@@ -359,36 +359,33 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.5.5", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.6", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
                 }
             }
             item {
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTab,
-                    edgePadding = 8.dp
-                ) {
+                TabRow(selectedTabIndex = selectedTab) {
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Приборы", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                        text = { Text("Приборы", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Диагностика", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                        text = { Text("Данные", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
                     Tab(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        text = { Text("Ошибки", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                        text = { Text("Ошибки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
                     Tab(
                         selected = selectedTab == 3,
                         onClick = { selectedTab = 3 },
-                        text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                        text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
                 }
             }
@@ -717,9 +714,9 @@ private fun DashboardScreen(
                     Text("MAZDA 3", color = silver, style = MaterialTheme.typography.labelLarge, letterSpacing = 3.sp)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).background(if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, androidx.compose.foundation.shape.CircleShape))
-                        Text(if (connected) "OBD" else if (demoMode) "ДЕМО" else "OFFLINE", color = if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, style = MaterialTheme.typography.labelSmall)
+                        Text(if (connected) "OBD" else if (demoMode) "ДЕМО ВКЛ" else "OFFLINE", color = if (connected) androidx.compose.ui.graphics.Color(0xFF45D483) else if (demoMode) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, style = MaterialTheme.typography.labelSmall)
                         TextButton(onClick = onToggleDemo, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
-                            Text(if (demoMode) "ВЫКЛ. ДЕМО" else "ДЕМО", color = androidx.compose.ui.graphics.Color(0xFFFFB74D), style = MaterialTheme.typography.labelSmall)
+                            Text(if (demoMode) "СТОП" else "ДЕМО", color = androidx.compose.ui.graphics.Color(0xFFFFB74D), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -912,7 +909,7 @@ private fun MazdaIntegratedCluster(
         label("MAZDA",w*0.5f,h*0.305f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
         label("P",w*0.5f,h*0.405f,mainR*0.28f,android.graphics.Color.rgb(255,255,255),true)
         label("ОДОМЕТР",w*0.5f,h*0.485f,mainR*0.085f,android.graphics.Color.rgb(137,147,158),true)
-        val odoText=odometer?.let{String.format(java.util.Locale.US,"%.1f km",it)}?:"— km"
+        val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
         label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
 
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
