@@ -1314,6 +1314,13 @@ private fun MazdaIntegratedCluster(
                 val p2=Offset(cx+cos(a).toFloat()*r*0.91f,cy+sin(a).toFloat()*r*0.91f)
                 drawLine(color,p1,p2,if(i%2==0)1.5.dp.toPx() else 0.8.dp.toPx(),StrokeCap.Round)
             }
+            val scaleValues = if (isTemp) listOf(-20, 20, 60, 100, 130) else listOf(0, 25, 50, 75, 100)
+            scaleValues.forEach { value ->
+                val fraction = if (isTemp) (value + 20) / 150.0 else value / 100.0
+                val angle = Math.toRadians(135.0 + 270.0 * fraction)
+                val ink = if (isTemp && value < 60) android.graphics.Color.rgb(66,165,245) else if (isTemp && value >= 110) android.graphics.Color.rgb(255,65,74) else android.graphics.Color.WHITE
+                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*r*0.52f, cy + sin(angle).toFloat()*r*0.52f+r*0.065f, r*0.22f, ink, true)
+            }
             if (valid) {
                 val a=Math.toRadians(135.0+270.0*progress)
                 val tip=Offset(cx+cos(a).toFloat()*r*0.72f,cy+sin(a).toFloat()*r*0.72f)
@@ -1364,8 +1371,8 @@ private fun MazdaIntegratedCluster(
         label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
 
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
-        val miniY=h*0.805f
-        val miniR=minOf(h*0.090f,w*0.075f)
+        val miniY=h*0.775f
+        val miniR=minOf(h*0.115f,w*0.10f)
         miniGauge(w*0.31f,miniY,miniR,coolantProgress,true,coolant != null)
         miniGauge(w*0.69f,miniY,miniR,fuelProgress,false,fuelLevel != null)
         label("C",w*0.31f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
