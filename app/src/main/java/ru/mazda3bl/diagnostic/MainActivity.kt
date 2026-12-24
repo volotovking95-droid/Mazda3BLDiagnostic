@@ -766,7 +766,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.8.1", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.8.2", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -1453,7 +1453,7 @@ private fun MazdaIntegratedCluster(
                     Offset(cx - r * 0.18f, cy - r * 0.22f), r * 1.25f
                 ), radius = r, center = Offset(cx, cy)
             )
-            drawArc(white.copy(alpha = 0.22f), 135f, 270f, false, Offset(cx-r*0.70f,cy-r*0.70f), androidx.compose.ui.geometry.Size(r*1.40f,r*1.40f), style=Stroke(r*0.018f))
+            drawArc(white.copy(alpha = 0.22f), 135f, 270f, false, Offset(cx-r*0.68f,cy-r*0.68f), androidx.compose.ui.geometry.Size(r*1.36f,r*1.36f), style=Stroke(r*0.018f))
             val ticks = if (tach) 40 else 48
             val majorStep = if (tach) 5 else 4
             for (i in 0..ticks) {
@@ -1461,14 +1461,23 @@ private fun MazdaIntegratedCluster(
                 val major = i % majorStep == 0
                 val high = tach && i >= 33
                 val inner = r * if (major) 0.53f else 0.62f
-                val outer = r * 0.70f
+                val outer = r * 0.68f
                 val p1 = Offset(cx + cos(angle).toFloat()*inner, cy + sin(angle).toFloat()*inner)
                 val p2 = Offset(cx + cos(angle).toFloat()*outer, cy + sin(angle).toFloat()*outer)
                 drawLine(if (high) red else silver.copy(alpha=if (major) 1f else 0.68f), p1, p2, if (major) 1.8.dp.toPx() else 0.85.dp.toPx(), StrokeCap.Round)
                 if (major) {
                     val n = if (tach) (i/majorStep).toString() else ((i/majorStep)*20).toString()
-                    val lr = r*0.87f
-                    label(n, cx+cos(angle).toFloat()*lr, cy+sin(angle).toFloat()*lr+r*0.035f, r*(if(tach) 0.145f else 0.115f), if(high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250), true)
+                    // Keep the three-digit speed labels clear of the bezel and tick tips.
+                    val lr = r * 0.852f
+                    val ink = if (high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250)
+                    val numberPaint = paint(ink, r * (if (tach) 0.200f else 0.170f), true)
+                    val limit = r * 0.245f
+                    val widthPx = numberPaint.measureText(n)
+                    if (widthPx > limit) numberPaint.textScaleX = limit / widthPx
+                    val bounds = android.graphics.Rect()
+                    numberPaint.getTextBounds(n, 0, n.length, bounds)
+                    native.drawText(n, cx + cos(angle).toFloat() * lr,
+                        cy + sin(angle).toFloat() * lr - bounds.exactCenterY(), numberPaint)
                 }
             }
             if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.73f,cy-r*0.73f), androidx.compose.ui.geometry.Size(r*1.46f,r*1.46f), style=Stroke(r*0.035f))
