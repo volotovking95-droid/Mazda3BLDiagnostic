@@ -851,38 +851,57 @@ private fun MazdaIntegratedCluster(
             drawCircle(white,r*0.07f,Offset(cx,cy))
         }
 
-        // Sculpted binnacle and metallic lip.
-        drawRoundRect(brush=androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF303943),androidx.compose.ui.graphics.Color(0xFF11171E),androidx.compose.ui.graphics.Color(0xFF05070A))),size=size,cornerRadius=androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()))
-        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA4AE).copy(alpha=0.45f),size=size,cornerRadius=androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),style=Stroke(1.dp.toPx()))
+        // One continuous OEM-style binnacle: outer shell, recessed instrument cavity and lower bridge.
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(androidx.compose.ui.graphics.Color(0xFF46515D), androidx.compose.ui.graphics.Color(0xFF171E26), androidx.compose.ui.graphics.Color(0xFF05070A))
+            ), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx())
+        )
+        drawRoundRect(androidx.compose.ui.graphics.Color(0xFFB8C2CC).copy(alpha = 0.52f), size = size,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx()), style = Stroke(1.4.dp.toPx()))
+        val cavity = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx())
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(androidx.compose.ui.graphics.Color(0xFF080C11), androidx.compose.ui.graphics.Color(0xFF020407), androidx.compose.ui.graphics.Color(0xFF111820))
+            ), topLeft = Offset(w*0.025f,h*0.035f),
+            size = androidx.compose.ui.geometry.Size(w*0.95f,h*0.93f), cornerRadius = cavity
+        )
+        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF78838E).copy(alpha=0.32f),
+            topLeft = Offset(w*0.025f,h*0.035f), size = androidx.compose.ui.geometry.Size(w*0.95f,h*0.93f),
+            cornerRadius = cavity, style = Stroke(1.dp.toPx()))
 
         val mainY=h*0.365f
         val mainR=minOf(h*0.315f,w*0.235f)
+        // The two large dials sit in the same recessed fascia, with a narrow center information window.
+        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
+            topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
+            cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
         gauge(w*0.255f,mainY,mainR,rpmProgress,true)
         gauge(w*0.745f,mainY,mainR,speedProgress,false)
         label("x1000 об/мин",w*0.255f,h*0.735f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
         label("км/ч",w*0.745f,h*0.735f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
-        // Center information display: gear, Mazda mark, and ECU odometer.
+        // Center display remains a live readout, not part of a static background.
         val boxL=w*0.405f; val boxR=w*0.595f; val boxT=h*0.235f; val boxB=h*0.565f
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
-        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF68737E).copy(alpha=0.65f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.dp.toPx()))
+        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA7B4).copy(alpha=0.78f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
         label("MAZDA",w*0.5f,h*0.305f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
         label("P",w*0.5f,h*0.405f,mainR*0.28f,android.graphics.Color.rgb(255,255,255),true)
         label("ОДОМЕТР",w*0.5f,h*0.485f,mainR*0.085f,android.graphics.Color.rgb(137,147,158),true)
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.1f km",it)}?:"— km"
         label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
 
-        // Lower auxiliary dials, cold-to-hot and empty-to-full.
-        val miniY=h*0.855f
-        val miniR=minOf(h*0.105f,w*0.075f)
-        miniGauge(w*0.30f,miniY,miniR,coolantProgress,true)
-        miniGauge(w*0.70f,miniY,miniR,fuelProgress,false)
-        label("C",w*0.30f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
-        label("H",w*0.30f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(255,65,74),true)
-        label("E",w*0.70f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
-        label("F",w*0.70f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
-        label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",w*0.30f,miniY+miniR*1.55f,miniR*0.34f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<70->android.graphics.Color.rgb(66,165,245);coolant>=105->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
-        label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",w*0.70f,miniY+miniR*1.55f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
+        // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
+        val miniY=h*0.805f
+        val miniR=minOf(h*0.078f,w*0.061f)
+        miniGauge(w*0.31f,miniY,miniR,coolantProgress,true)
+        miniGauge(w*0.69f,miniY,miniR,fuelProgress,false)
+        label("C",w*0.31f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
+        label("H",w*0.31f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(255,65,74),true)
+        label("E",w*0.69f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
+        label("F",w*0.69f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
+        label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",w*0.31f,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<70->android.graphics.Color.rgb(66,165,245);coolant>=105->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
+        label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",w*0.69f,miniY+miniR*1.55f,miniR*0.30f,android.graphics.Color.LTGRAY,true)
     }
 }
 
