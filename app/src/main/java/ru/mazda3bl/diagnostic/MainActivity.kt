@@ -684,7 +684,7 @@ private fun DiagnosticScreen(
                 gear = if (demo) when(demoScenario) { 3 -> null; 1 -> "P"; else -> "D" } else currentGear,
                 brightness = dashboardBrightness,
                 consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["maf"], actualRpm, actualSpeed),
-                modifier = Modifier.fillMaxWidth().weight(1f)
+                modifier = Modifier.fillMaxWidth().weight(1f), demoSweep = demo
             )
             Text(if (demo) "ДЕМО • не данные автомобиля" else if (connected) "OBD" else "OFFLINE", color = androidx.compose.ui.graphics.Color.White)
         }
@@ -1214,7 +1214,7 @@ private fun DashboardScreen(
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
                     odometer = odometer, gear = gear, brightness = brightness, consumption = consumption,
-                    modifier = Modifier.fillMaxWidth().height(390.dp)
+                    modifier = Modifier.fillMaxWidth().height(390.dp), demoSweep = demoMode && !connected
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     OemMiniValue("НАПРЯЖЕНИЕ", voltage?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "—")
@@ -1260,8 +1260,20 @@ private fun DashboardScreen(
 @Composable
 private fun MazdaIntegratedCluster(
     rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
-    brightness: Float, consumption: String, modifier: Modifier = Modifier
+    brightness: Float, consumption: String, modifier: Modifier = Modifier, demoSweep: Boolean = false
 ) {
+    val sweep = remember { androidx.compose.animation.core.Animatable(0f) }
+    var sweeping by remember { mutableStateOf(false) }
+    LaunchedEffect(demoSweep) {
+        if (demoSweep) {
+            sweeping = true
+            try {
+                sweep.snapTo(0f)
+                sweep.animateTo(1f, tween(650))
+                sweep.animateTo(0f, tween(650))
+            } finally { sweeping = false }
+        } else sweeping = false
+    }
     // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
     val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 65f), label = "rpm-needle").value
     val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 60f), label = "speed-needle").value
@@ -1406,8 +1418,8 @@ private fun MazdaIntegratedCluster(
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
             topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
             cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-        gauge(w*0.255f,mainY,mainR,rpmProgress,true,rpm != null)
-        gauge(w*0.745f,mainY,mainR,speedProgress,false,speed != null)
+        gauge(w*0.255f,mainY,mainR,if(sweeping) sweep.value else rpmProgress,true,sweeping || rpm != null)
+        gauge(w*0.745f,mainY,mainR,if(sweeping) sweep.value else speedProgress,false,sweeping || speed != null)
         label("x1000 об/мин",w*0.255f,mainY+mainR*0.52f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
         label("км/ч",w*0.745f,mainY+mainR*0.52f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
@@ -1421,6 +1433,7 @@ private fun MazdaIntegratedCluster(
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
         label(odoText,w*0.5f,h*0.455f,mainR*0.135f,android.graphics.Color.rgb(255,255,255),true)
 
+        if (sweeping) label("ТЕСТ СТРЕЛОК",w*0.5f,h*0.105f,mainR*0.11f,android.graphics.Color.LTGRAY,true)
         label("МГНОВЕННЫЙ РАСХОД",w*0.5f,h*0.535f,mainR*0.12f,android.graphics.Color.LTGRAY,true)
         label(consumption,w*0.5f,h*0.58f,mainR*0.18f,android.graphics.Color.WHITE,true)
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
@@ -1428,8 +1441,8 @@ private fun MazdaIntegratedCluster(
         val miniR=minOf(h*(if(wide) 0.105f else 0.145f),w*0.14f)
         val tempX = w * if(wide) 0.40f else 0.27f
         val fuelX = w * if(wide) 0.60f else 0.73f
-        miniGauge(tempX,miniY,miniR,coolantProgress,true,coolant != null)
-        miniGauge(fuelX,miniY,miniR,fuelProgress,false,fuelLevel != null)
+        miniGauge(tempX,miniY,miniR,if(sweeping) sweep.value else coolantProgress,true,sweeping || coolant != null)
+        miniGauge(fuelX,miniY,miniR,if(sweeping) sweep.value else fuelProgress,false,sweeping || fuelLevel != null)
         label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",tempX,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<60->android.graphics.Color.rgb(66,165,245);coolant>=110->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
         label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",fuelX,miniY+miniR*1.55f,miniR*0.30f,android.graphics.Color.LTGRAY,true)
     }
