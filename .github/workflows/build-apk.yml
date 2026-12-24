@@ -1,5 +1,4 @@
-name: Build Mazda 3 BL Diagnostic APK # dashboard 0.5.5
-# Builds a signed release APK when signing secrets are configured; otherwise builds debug.
+name: Build Mazda 3 BL Diagnostic APK # dashboard 0.6.1
 
 on:
   push:
@@ -9,7 +8,6 @@ on:
 permissions:
   contents: read
 
-# Keep only the newest queued build when several commits are pushed in a batch.
 concurrency:
   group: mazda3bl-apk-build
   cancel-in-progress: true
@@ -24,6 +22,7 @@ jobs:
       MAZDA_KEY_ALIAS: ${{ secrets.MAZDA_KEY_ALIAS }}
       MAZDA_KEY_PASSWORD: ${{ secrets.MAZDA_KEY_PASSWORD }}
       MAZDA_KEYSTORE_PATH: signing/mazda3bl-release.jks
+      MAZDA_DEBUG_KEYSTORE_PATH: signing/mazda3bl-debug.keystore
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -36,14 +35,27 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      # Keep the Android debug certificate stable between CI runs so updates
-      # install over the previous debug build instead of requiring an uninstall.
+      # Cache a project-local key file; create it after restore on first run.
       - name: Restore stable debug signing key
         if: env.HAS_RELEASE_KEY != 'true'
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: mazda3bl-debug-keystore-v1
+          path: signing/mazda3bl-debug.keystore
+          key: mazda3bl-debug-keystore-v2
+      - name: Create stable debug signing key if missing
+        if: env.HAS_RELEASE_KEY != 'true'
+        run: |
+          mkdir -p signing
+          if [ ! -s "$MAZDA_DEBUG_KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$MAZDA_DEBUG_KEYSTORE_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          test -s "$MAZDA_DEBUG_KEYSTORE_PATH"
       - name: Run unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Prepare release signing key
@@ -63,7 +75,9 @@ jobs:
         run: test -s app/build/outputs/apk/release/app-release.apk
       - name: Verify debug APK
         if: env.HAS_RELEASE_KEY != 'true'
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - name: Upload signed release APK
         if: env.HAS_RELEASE_KEY == 'true'
         uses: actions/upload-artifact@v4
