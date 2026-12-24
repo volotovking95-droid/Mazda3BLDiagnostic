@@ -1311,19 +1311,19 @@ private fun MazdaIntegratedCluster(
             for(i in 0..divisions) {
                 val a=Math.toRadians(135.0+270.0*i/divisions)
                 val temperature = -20 + i*5
-                val major = if (isTemp) i%4==0 || i==divisions else i%2==0
+                val major = if (isTemp) i%4==0 || i==divisions else true
                 val color=if(isTemp && temperature<60) blue else if(isTemp && temperature>=110) red else silver
                 val inner = r * if (major) 0.70f else 0.80f
                 val p1=Offset(cx+cos(a).toFloat()*inner,cy+sin(a).toFloat()*inner)
                 val p2=Offset(cx+cos(a).toFloat()*r*0.91f,cy+sin(a).toFloat()*r*0.91f)
                 drawLine(color,p1,p2,if(major) r*0.035f else r*0.016f,StrokeCap.Round)
             }
-            val scaleValues = if (isTemp) listOf(-20, 0, 20, 40, 60, 80, 100, 120, 130) else listOf(0, 25, 50, 75, 100)
+            val scaleValues = if (isTemp) listOf(-20, 0, 20, 40, 60, 80, 100, 120, 130) else (0..100 step 10).toList()
             scaleValues.forEach { value ->
                 val fraction = if (isTemp) (value + 20) / 150.0 else value / 100.0
                 val angle = Math.toRadians(135.0 + 270.0 * fraction)
                 val ink = if (isTemp && value < 60) android.graphics.Color.rgb(66,165,245) else if (isTemp && value >= 110) android.graphics.Color.rgb(255,65,74) else android.graphics.Color.WHITE
-                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*r*0.52f, cy + sin(angle).toFloat()*r*0.52f+r*0.065f, r*0.22f, ink, true)
+                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*r*0.52f, cy + sin(angle).toFloat()*r*0.52f+r*0.065f, r*(if(isTemp) 0.22f else 0.17f), ink, true)
             }
             if (valid) {
                 val a=Math.toRadians(135.0+270.0*progress)
