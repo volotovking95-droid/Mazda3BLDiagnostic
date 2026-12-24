@@ -111,6 +111,11 @@ private fun DiagnosticScreen(
     var demoRpm by remember { mutableStateOf(850.0) }
     var demoSpeed by remember { mutableStateOf(0.0) }
     var pollCycle by remember { mutableIntStateOf(0) }
+    var pollDurationMs by remember { mutableLongStateOf(0L) }
+    var lastSuccessfulPollAt by remember { mutableLongStateOf(0L) }
+    var successfulPolls by remember { mutableIntStateOf(0) }
+    var failedPolls by remember { mutableIntStateOf(0) }
+    var lastPollError by remember { mutableStateOf("Ожидание подключения") }
 
     fun loadPaired() {
         if (!hasPermission()) { requestPermission(); return }
@@ -176,13 +181,15 @@ private fun DiagnosticScreen(
     // Приоритетный быстрый опрос: основные стрелки читаются в каждом цикле.
     // Дополнительные PID опрашиваются по очереди, чтобы не перегружать ELM327.
     suspend fun pollOnce() {
+        val cycleStartedAt = System.currentTimeMillis()
+        var coreResponses = 0
         try {
             val r = readPid("0C")
-            if (r.size >= 2) rpm = (((r[0] * 256) + r[1]) / 4).toString()
+            if (r.size >= 2) { rpm = (((r[0] * 256) + r[1]) / 4).toString(); coreResponses++ }
             val s = readPid("0D")
-            if (s.isNotEmpty()) speed = s[0].toString()
+            if (s.isNotEmpty()) { speed = s[0].toString(); coreResponses++ }
             val t = readPid("05")
-            if (t.isNotEmpty()) coolant = "${t[0] - 40} °C"
+            if (t.isNotEmpty()) { coolant = "${t[0] - 40} °C"; coreResponses++ }
 
             pollCycle = (pollCycle + 1) % 40
             val values = readings.toMutableMap()
@@ -222,8 +229,20 @@ private fun DiagnosticScreen(
                 } else odometer
             }
             readings = values
+            pollDurationMs = System.currentTimeMillis() - cycleStartedAt
+            if (coreResponses > 0) {
+                lastSuccessfulPollAt = System.currentTimeMillis()
+                successfulPolls++
+                lastPollError = if (coreResponses == 3) "Связь стабильна" else "Частичный ответ: $coreResponses из 3 основных PID"
+            } else {
+                failedPolls++
+                lastPollError = "Нет ответа на основные PID"
+            }
         } catch (e: Exception) {
-            log = "Ошибка чтения данных: ${e.message ?: "неизвестная ошибка"}"
+            pollDurationMs = System.currentTimeMillis() - cycleStartedAt
+            failedPolls++
+            lastPollError = e.message ?: "Неизвестная ошибка"
+            log = "Ошибка чтения данных: $lastPollError"
         }
     }
 
@@ -254,8 +273,10 @@ private fun DiagnosticScreen(
                 liveJob?.cancel()
                 liveJob = scope.launch {
                     while (isActive && connected) {
-                        delay(50)
                         if (isActive && connected) pollOnce()
+                        // Команды ELM327 сами задают длительность цикла. Небольшая пауза
+                        // нужна только после серии ошибок, чтобы не забивать Bluetooth-буфер.
+                        if (isActive && connected && failedPolls > successfulPolls + 2) delay(300)
                     }
                 }
                 connecting = false
@@ -370,6 +391,13 @@ private fun DiagnosticScreen(
                             ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
                         }
                         Text("Состояние: $status")
+                        Divider()
+                        Text("Мониторинг в реальном времени", style = MaterialTheme.typography.titleSmall)
+                        Text("Длительность цикла: ${if (pollDurationMs > 0) "$pollDurationMs мс" else "—"}")
+                        Text("Последний ответ: ${if (lastSuccessfulPollAt > 0) java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(lastSuccessfulPollAt)) else "нет данных"}")
+                        Text("Успешные / ошибочные циклы: $successfulPolls / $failedPolls")
+                        Text("Качество связи: $lastPollError", color = if (lastPollError == "Связь стабильна") androidx.compose.ui.graphics.Color(0xFF45D483) else MaterialTheme.colorScheme.secondary)
+                        Text("Частота определяется временем ответа адаптера и ЭБУ; искусственное ускорение запросов может вызвать потери ответов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
             }
