@@ -653,21 +653,25 @@ private fun DiagnosticScreen(
     }
 
     var fullDashboard by remember { mutableStateOf(false) }
+    var landscapeDashboard by remember { mutableStateOf(false) }
     val activity = context as? android.app.Activity
-    DisposableEffect(fullDashboard, activity) {
+    DisposableEffect(fullDashboard, landscapeDashboard, activity) {
         val window = activity?.window
         val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        val previousOrientation = activity?.requestedOrientation
         if (fullDashboard) {
+            if (landscapeDashboard) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
-        onDispose { if (fullDashboard) controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+        onDispose { if (fullDashboard) { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()); if (landscapeDashboard && previousOrientation != null) activity?.requestedOrientation = previousOrientation } }
     }
-    androidx.activity.compose.BackHandler(enabled = fullDashboard) { fullDashboard = false }
+    androidx.activity.compose.BackHandler(enabled = fullDashboard) { fullDashboard = false; landscapeDashboard = false }
     if (fullDashboard) {
         Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF080B10)).padding(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { fullDashboard = false }) { Text("Выйти") }
+                TextButton(onClick = { fullDashboard = false; landscapeDashboard = false }) { Text("Выйти") }
+                TextButton(onClick = { landscapeDashboard = !landscapeDashboard }) { Text("Поворот") }
                 TextButton(onClick = { dashboardBrightness = if (dashboardBrightness > 0.6f) 0.45f else 1f }) { Text("День / ночь") }
             }
             val demo = demoMode && !connected
@@ -1395,8 +1399,9 @@ private fun MazdaIntegratedCluster(
             topLeft = Offset(w*0.025f,h*0.035f), size = androidx.compose.ui.geometry.Size(w*0.95f,h*0.93f),
             cornerRadius = cavity, style = Stroke(1.dp.toPx()))
 
-        val mainY=h*0.285f
-        val mainR=minOf(h*0.300f,w*0.205f)
+        val wide = w > h*1.35f
+        val mainY=if(wide) h*0.40f else h*0.285f
+        val mainR=minOf(h*(if(wide) 0.32f else 0.300f),w*0.205f)
         // The two large dials sit in the same recessed fascia, with a narrow center information window.
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
             topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
@@ -1419,12 +1424,14 @@ private fun MazdaIntegratedCluster(
         label("МГНОВЕННЫЙ РАСХОД",w*0.5f,h*0.535f,mainR*0.12f,android.graphics.Color.LTGRAY,true)
         label(consumption,w*0.5f,h*0.58f,mainR*0.18f,android.graphics.Color.WHITE,true)
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
-        val miniY=h*0.745f
-        val miniR=minOf(h*0.145f,w*0.14f)
-        miniGauge(w*0.27f,miniY,miniR,coolantProgress,true,coolant != null)
-        miniGauge(w*0.73f,miniY,miniR,fuelProgress,false,fuelLevel != null)
-        label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",w*0.27f,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<60->android.graphics.Color.rgb(66,165,245);coolant>=110->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
-        label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",w*0.73f,miniY+miniR*1.55f,miniR*0.30f,android.graphics.Color.LTGRAY,true)
+        val miniY=if(wide) h*0.79f else h*0.745f
+        val miniR=minOf(h*(if(wide) 0.105f else 0.145f),w*0.14f)
+        val tempX = w * if(wide) 0.40f else 0.27f
+        val fuelX = w * if(wide) 0.60f else 0.73f
+        miniGauge(tempX,miniY,miniR,coolantProgress,true,coolant != null)
+        miniGauge(fuelX,miniY,miniR,fuelProgress,false,fuelLevel != null)
+        label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",tempX,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<60->android.graphics.Color.rgb(66,165,245);coolant>=110->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
+        label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",fuelX,miniY+miniR*1.55f,miniR*0.30f,android.graphics.Color.LTGRAY,true)
     }
 }
 
