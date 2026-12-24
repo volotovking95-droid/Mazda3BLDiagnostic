@@ -29,7 +29,7 @@ android {
         val ciDebugKeystore = System.getenv("MAZDA_DEBUG_KEYSTORE_PATH")
         if (!ciDebugKeystore.isNullOrBlank()) {
             create("debugCi") {
-                storeFile = file(ciDebugKeystore)
+                storeFile = rootProject.file(ciDebugKeystore)
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
