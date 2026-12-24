@@ -813,8 +813,8 @@ private fun MazdaIntegratedCluster(
     brightness: Float, modifier: Modifier = Modifier
 ) {
     // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1.0f, stiffness = 170f), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1.0f, stiffness = 125f), label = "speed-needle").value
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 82f), label = "rpm-needle").value
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 72f), label = "speed-needle").value
     val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge").value
     val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge").value
 
