@@ -38,3 +38,17 @@ internal fun decodeDtcResponse(raw: String, positiveResponse: String): List<Stri
     }
     return codes.distinct()
 }
+
+/** Decode the SAE J1979 Mode 01 support bitmap for one 0x20 PID page. */
+internal fun decodeSupportedPids(raw: String, basePid: Int): Set<Int> {
+    if (basePid !in 0x00..0xE0 || basePid % 0x20 != 0) return emptySet()
+    val bytes = decodeHexResponse(raw, "41", basePid.toString(16).padStart(2, '0'))
+    if (bytes.size < 4) return emptySet()
+    val supported = linkedSetOf<Int>()
+    for (bitIndex in 0 until 32) {
+        val byteIndex = bitIndex / 8
+        val bitInByte = 7 - (bitIndex % 8)
+        if ((bytes[byteIndex] and (1 shl bitInByte)) != 0) supported += basePid + bitIndex + 1
+    }
+    return supported
+}
