@@ -1,5 +1,7 @@
 package ru.mazda3bl.diagnostic
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -391,20 +393,32 @@ private fun DiagnosticScreen(
                 add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
                 if (values["fuelRate"] == null && pollCycle % 4 == 0) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
             }
-            if (pollCycle % 10 == 0) {
-                mil = readPid("01").takeIf { it.size >= 4 }?.firstOrNull()?.let { (it and 128) != 0 }
+            // Keep slower requests out of the same ELM327 cycle.
+            if (pollCycle % 10 == 2) {
+                val monitor = readPid("01").takeIf { it.size >= 4 }?.firstOrNull()
+                mil = monitor?.let { (it and 128) != 0 }
+                values.remove("confirmedCount")
+                monitor?.let {
+                    val count = (it and 127).toDouble()
+                    values["confirmedCount"] = count
+                    fresh["confirmedCount"] = count
+                }
+            }
+            if (pollCycle % 10 == 4) {
                 val fuel = readPid("2F")
                 fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
                 values.remove("fuelLevel"); fuelLevel?.let { values["fuelLevel"]=it; fresh["fuelLevel"]=it }
             }
-            if (pollCycle % 20 == 0) {
+            if (pollCycle % 20 == 6) {
                 val v = command("ATRV").replace("V", "").trim().toDoubleOrNull()
                 voltage = v?.toString() ?: "--"
                 values.remove("adapterVoltage")
                 v?.let { values["adapterVoltage"] = it; fresh["adapterVoltage"] = it }
+            }
+            if (pollCycle % 20 == 10) {
                 add("42", "ecuVoltage") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 1000.0 else null }
             }
-            if (pollCycle % 40 == 0) {
+            if (pollCycle % 40 == 18) {
                 val odo = readPid("A6")
                 odometer = if (odo.size >= 4) {
                     ((odo[0].toLong() shl 24) or (odo[1].toLong() shl 16) or
@@ -766,7 +780,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.8.2", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.8.3", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -1080,7 +1094,8 @@ private fun DiagnosticScreen(
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Дополнительные параметры OBD-II", style = MaterialTheme.typography.titleMedium)
-                        listOf(Triple("oilTemp","Температура масла","°C"),Triple("fuelPressure","Давление топлива (PID 0A)","кПа"),Triple("acceleratorD","Педаль акселератора D","%"),Triple("engineRuntime","Время работы двигателя","с"),Triple("distanceSinceClear","Пробег после сброса ошибок","км"),Triple("evapPurge","Продувка EVAP","%"),Triple("barometricPressure","Атмосферное давление","кПа"),Triple("ambientTemp","Наружная температура","°C")).forEach { (key,title,unit) ->
+                        Text("Подтверждённые ошибки (PID 01): " + (readings["confirmedCount"]?.toInt()?.toString() ?: "—"))
+                        listOf(Triple("oilTemp","Температура масла двигателя","°C"),Triple("fuelPressure","Давление топлива (PID 0A)","кПа"),Triple("acceleratorD","Педаль акселератора D","%"),Triple("engineRuntime","Время работы двигателя","с"),Triple("distanceSinceClear","Пробег после сброса ошибок","км"),Triple("evapPurge","Продувка EVAP","%"),Triple("barometricPressure","Атмосферное давление","кПа"),Triple("ambientTemp","Наружная температура","°C")).forEach { (key,title,unit) ->
                             Text(title + ": " + (readings[key]?.let { String.format(java.util.Locale.US,"%.1f %s",it,unit) } ?: "Нет данных"))
                         }
                     }
@@ -1438,15 +1453,39 @@ private fun MazdaIntegratedCluster(
         fun label(text: String, x: Float, y: Float, px: Float, color: Int, bold: Boolean = false) {
             native.drawText(text, x, y, paint(color, px, bold))
         }
+        val metal = listOf(Color(0xFF52606C), Color(0xFFE7EEF3), Color(0xFF6D7985),
+            Color(0xFF303A43), Color(0xFF9BA8B4), Color(0xFFF9FCFF), Color(0xFF52606C))
+        fun bezel(center: Offset, r: Float) {
+            drawCircle(Color(0xFF010203), r * 1.10f, center)
+            drawCircle(Brush.sweepGradient(metal, center), r * 1.045f, center, style = Stroke(r * 0.068f))
+            drawCircle(white.copy(alpha = 0.55f), r * 1.078f, center, style = Stroke(r * 0.008f))
+            drawCircle(Color(0xFF475360), r * 1.008f, center, style = Stroke(r * 0.014f))
+        }
+        fun litNeedle(cx: Float, cy: Float, r: Float, progress: Float, tailLength: Float) {
+            val a = Math.toRadians(135.0 + 270.0 * progress)
+            val axis = Offset(cos(a).toFloat(), sin(a).toFloat())
+            val center = Offset(cx, cy)
+            val tip = center + axis * (r * 0.65f)
+            val tail = center - axis * (r * tailLength)
+            val side = Offset(-axis.y, axis.x) * (r * 0.036f)
+            val blade = androidx.compose.ui.graphics.Path().apply {
+                moveTo(tip.x, tip.y)
+                lineTo(center.x + side.x, center.y + side.y)
+                lineTo(tail.x, tail.y)
+                lineTo(center.x - side.x, center.y - side.y)
+                close()
+            }
+            drawLine(red.copy(alpha = 0.07f), tail, tip, r * 0.115f, StrokeCap.Round)
+            drawLine(red.copy(alpha = 0.21f), tail, tip, r * 0.070f, StrokeCap.Round)
+            drawPath(blade, Brush.linearGradient(listOf(Color(0xFF8A0713), red, Color(0xFFFFD1C0),
+                Color(0xFFFF3039), Color(0xFFA5081B)), center - side, center + side))
+            drawLine(Color(0xFFFFA69A), center, tip, r * 0.009f, StrokeCap.Round)
+            drawCircle(Color(0xFF090B0E), r * 0.095f, center)
+            drawCircle(Brush.sweepGradient(metal, center), r * 0.073f, center)
+            drawCircle(Color(0xFF222A33), r * 0.043f, center)
+        }
         fun gauge(cx: Float, cy: Float, r: Float, progress: Float, tach: Boolean, valid: Boolean) {
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF010203), r * 1.13f, Offset(cx, cy))
-            drawCircle(brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF08090B), androidx.compose.ui.graphics.Color(0xFF44484C), androidx.compose.ui.graphics.Color(0xFF090A0B)), startY = cy-r, endY = cy+r), radius = r*1.10f, center = Offset(cx,cy))
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.sweepGradient(
-                    listOf(androidx.compose.ui.graphics.Color(0xFF5A646F), androidx.compose.ui.graphics.Color(0xFFE7EBEF), androidx.compose.ui.graphics.Color(0xFF626D78), androidx.compose.ui.graphics.Color(0xFFB8C1CA), androidx.compose.ui.graphics.Color(0xFF5A646F)),
-                    Offset(cx, cy)
-                ), radius = r * 1.055f, center = Offset(cx, cy), style = Stroke(r * 0.055f)
-            )
+            bezel(Offset(cx, cy), r)
             drawCircle(
                 brush = androidx.compose.ui.graphics.Brush.radialGradient(
                     listOf(androidx.compose.ui.graphics.Color(0xFF151719), androidx.compose.ui.graphics.Color(0xFF08090B), androidx.compose.ui.graphics.Color(0xFF030508)),
@@ -1481,24 +1520,11 @@ private fun MazdaIntegratedCluster(
                 }
             }
             if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.73f,cy-r*0.73f), androidx.compose.ui.geometry.Size(r*1.46f,r*1.46f), style=Stroke(r*0.035f))
-            // OEM-style fixed scale: no progress ring.
-            if (valid) {
-                val a = Math.toRadians(135.0+270.0*progress)
-                val tip=Offset(cx+cos(a).toFloat()*r*0.65f,cy+sin(a).toFloat()*r*0.65f)
-                val tail=Offset(cx-cos(a).toFloat()*r*0.17f,cy-sin(a).toFloat()*r*0.17f)
-                val side = Offset(-sin(a).toFloat()*r*0.026f, cos(a).toFloat()*r*0.026f)
-                val hub = Offset(cx, cy)
-                val needle = androidx.compose.ui.graphics.Path().apply { moveTo(tip.x,tip.y); lineTo(hub.x+side.x,hub.y+side.y); lineTo(tail.x,tail.y); lineTo(hub.x-side.x,hub.y-side.y); close() }
-                drawLine(red.copy(alpha=0.16f),tail,tip,5.dp.toPx(),StrokeCap.Round)
-                drawPath(needle, brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFFB31520), red, androidx.compose.ui.graphics.Color(0xFFFF7777)), start=tail,end=tip))
-            }
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF05070A),r*0.095f,Offset(cx,cy))
-            drawCircle(androidx.compose.ui.graphics.Color(0xFFBFC7D0),r*0.065f,Offset(cx,cy))
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF343D47),r*0.032f,Offset(cx,cy))
+            if (valid) litNeedle(cx, cy, r, progress, 0.17f)
+            else drawCircle(dim, r * 0.063f, Offset(cx, cy))
         }
         fun miniGauge(cx: Float, cy: Float, r: Float, progress: Float, isTemp: Boolean, valid: Boolean) {
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF020305),r*1.13f,Offset(cx,cy))
-            drawCircle(androidx.compose.ui.graphics.Color(0xFF8F9AA5),r*1.08f,Offset(cx,cy),style=Stroke(r*0.08f))
+            bezel(Offset(cx, cy), r)
             drawCircle(androidx.compose.ui.graphics.Color(0xFF0B1016),r,Offset(cx,cy))
             // Coolant scale gets distinct cold and overheating bands, matching the main tachometer redline.
             if (isTemp) {
@@ -1529,13 +1555,8 @@ private fun MazdaIntegratedCluster(
                 val ink = if (isTemp && value < 60) android.graphics.Color.rgb(66,165,245) else if (isTemp && value >= 110) android.graphics.Color.rgb(255,65,74) else android.graphics.Color.WHITE
                 label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*labelRadius, cy + sin(angle).toFloat()*labelRadius+r*0.065f, r*(if(isTemp) 0.16f else 0.15f), ink, true)
             }
-            if (valid) {
-                val a=Math.toRadians(135.0+270.0*progress)
-                val tip=Offset(cx+cos(a).toFloat()*r*0.65f,cy+sin(a).toFloat()*r*0.65f)
-                drawLine(red.copy(alpha=0.20f),Offset(cx,cy),tip,4.dp.toPx(),StrokeCap.Round)
-                drawLine(red,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
-            }
-            drawCircle(white,r*0.07f,Offset(cx,cy))
+            if (valid) litNeedle(cx, cy, r, progress, 0.09f)
+            else drawCircle(dim, r * 0.063f, Offset(cx, cy))
         }
 
         // One continuous OEM-style binnacle: outer shell, recessed instrument cavity and lower bridge.
@@ -1557,36 +1578,44 @@ private fun MazdaIntegratedCluster(
             topLeft = Offset(w*0.025f,h*0.035f), size = androidx.compose.ui.geometry.Size(w*0.95f,h*0.93f),
             cornerRadius = cavity, style = Stroke(1.dp.toPx()))
 
-        val wide = w > h*1.35f
-        val mainY=if(wide) h*0.40f else h*0.285f
-        val mainR=minOf(h*(if(wide) 0.32f else 0.300f),w*0.163f)
-        // The two large dials sit in the same recessed fascia, with a narrow center information window.
-        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
-            topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
-            cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-        gauge(w*0.255f,mainY,mainR,if(sweeping) sweep.value else rpmProgress,true,sweeping || rpm != null)
-        gauge(w*0.745f,mainY,mainR,if(sweeping) sweep.value else speedProgress,false,sweeping || speed != null)
-        label("x1000 об/мин",w*0.255f,mainY+mainR*0.52f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
-        label("км/ч",w*0.745f,mainY+mainR*0.52f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
+        val layout = ClusterLayout(w, h)
+        val mainY = layout.mainY
+        val mainR = layout.mainR
+        val left = layout.left
+        val right = w - left
+        gauge(left, mainY, mainR, if(sweeping) sweep.value else rpmProgress, true, sweeping || rpm != null)
+        gauge(right, mainY, mainR, if(sweeping) sweep.value else speedProgress, false, sweeping || speed != null)
+        label("x1000 об/мин", left, mainY+mainR*0.52f, mainR*0.115f, android.graphics.Color.LTGRAY, true)
+        label("км/ч", right, mainY+mainR*0.52f, mainR*0.13f, android.graphics.Color.LTGRAY, true)
 
-        // Center display remains a live readout, not part of a static background.
-        val boxL=w*0.425f; val boxR=w*0.575f; val boxT=h*0.155f; val boxB=h*0.485f
-        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
-        drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA7B4).copy(alpha=0.78f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
-        label("MAZDA",w*0.5f,h*0.225f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
-        label(gear ?: "—",w*0.5f,h*0.325f,mainR*(if((gear?.length ?: 0)>3) 0.13f else 0.28f),android.graphics.Color.rgb(255,255,255),true)
-        label("ОДОМЕТР",w*0.5f,h*0.405f,mainR*0.095f,android.graphics.Color.rgb(137,147,158),true)
-        val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
-        label(odoText,w*0.5f,h*0.455f,mainR*0.135f,android.graphics.Color.rgb(255,255,255),true)
-
-        if (sweeping) label("ТЕСТ СТРЕЛОК",w*0.5f,h*0.105f,mainR*0.11f,android.graphics.Color.LTGRAY,true)
-        label("МГНОВЕННЫЙ РАСХОД",w*0.5f,h*0.535f,mainR*0.12f,android.graphics.Color.LTGRAY,true)
-        label(consumption,w*0.5f,h*0.58f,mainR*0.18f,android.graphics.Color.WHITE,true)
-        // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
-        val miniY=if(wide) h*0.79f else h*0.745f
-        val miniR=minOf(h*(if(wide) 0.105f else 0.145f),w*0.14f)
-        val tempX = w * if(wide) 0.40f else 0.27f
-        val fuelX = w * if(wide) 0.60f else 0.73f
+        val boxWidth = layout.displayWidth
+        val origin = Offset((w-boxWidth)/2, h*0.115f)
+        val panel = androidx.compose.ui.geometry.Size(boxWidth, h*0.366f)
+        val corner = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
+        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF18212B),Color(0xFF030609),Color(0xFF101820)),
+            origin.y, origin.y+panel.height), origin, panel, corner)
+        drawRoundRect(Brush.verticalGradient(metal, origin.y, origin.y+panel.height),
+            origin, panel, corner, style=Stroke(1.dp.toPx()))
+        fun displayText(value: String, y: Float, scale: Float, ink: Int, room: Float = boxWidth*0.90f) {
+            val p = paint(ink, mainR*scale, true)
+            val measured = p.measureText(value)
+            if (measured > room) p.textSize *= room / measured
+            native.drawText(value, w*0.5f, h*y, p)
+        }
+        val muted = android.graphics.Color.rgb(181,198,214)
+        displayText(if (sweeping) "ТЕСТ" else "MAZDA", 0.185f, 0.165f, muted)
+        displayText(gear ?: "—", 0.305f, 0.365f, android.graphics.Color.WHITE)
+        drawLine(dim.copy(alpha=0.46f), Offset(w/2-boxWidth*0.36f,h*0.338f),
+            Offset(w/2+boxWidth*0.36f,h*0.338f), 1f)
+        displayText("ОДОМЕТР", 0.385f, 0.113f, muted)
+        val odoText = odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)} ?: "— км"
+        displayText(odoText, 0.448f, 0.157f, android.graphics.Color.WHITE)
+        displayText("МГНОВЕННЫЙ РАСХОД", 0.529f, 0.126f, muted, w*0.36f)
+        displayText(consumption, 0.586f, 0.236f, android.graphics.Color.WHITE, w*0.34f)
+        val miniY = layout.miniY
+        val miniR = layout.miniR
+        val tempX = layout.tempX
+        val fuelX = w - tempX
         miniGauge(tempX,miniY,miniR,if(sweeping) sweep.value else coolantProgress,true,sweeping || coolant != null)
         miniGauge(fuelX,miniY,miniR,if(sweeping) sweep.value else fuelProgress,false,sweeping || fuelLevel != null)
         label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",tempX,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<60->android.graphics.Color.rgb(66,165,245);coolant>=110->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
