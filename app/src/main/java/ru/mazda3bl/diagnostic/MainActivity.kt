@@ -699,7 +699,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.7.0", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.7.1", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -1316,29 +1316,29 @@ private fun MazdaIntegratedCluster(
                     Offset(cx - r * 0.18f, cy - r * 0.22f), r * 1.25f
                 ), radius = r, center = Offset(cx, cy)
             )
-            drawArc(white.copy(alpha = 0.22f), 135f, 270f, false, Offset(cx-r*0.88f,cy-r*0.88f), androidx.compose.ui.geometry.Size(r*1.76f,r*1.76f), style=Stroke(r*0.018f))
+            drawArc(white.copy(alpha = 0.22f), 135f, 270f, false, Offset(cx-r*0.70f,cy-r*0.70f), androidx.compose.ui.geometry.Size(r*1.40f,r*1.40f), style=Stroke(r*0.018f))
             val ticks = if (tach) 40 else 48
             val majorStep = if (tach) 5 else 4
             for (i in 0..ticks) {
                 val angle = Math.toRadians(135.0 + 270.0 * i / ticks)
                 val major = i % majorStep == 0
                 val high = tach && i >= 33
-                val inner = r * if (major) 0.70f else 0.80f
-                val outer = r * 0.87f
+                val inner = r * if (major) 0.53f else 0.62f
+                val outer = r * 0.70f
                 val p1 = Offset(cx + cos(angle).toFloat()*inner, cy + sin(angle).toFloat()*inner)
                 val p2 = Offset(cx + cos(angle).toFloat()*outer, cy + sin(angle).toFloat()*outer)
                 drawLine(if (high) red else silver.copy(alpha=if (major) 1f else 0.68f), p1, p2, if (major) 1.8.dp.toPx() else 0.85.dp.toPx(), StrokeCap.Round)
                 if (major) {
                     val n = if (tach) (i/majorStep).toString() else ((i/majorStep)*20).toString()
-                    val lr = r*0.57f
+                    val lr = r*0.87f
                     label(n, cx+cos(angle).toFloat()*lr, cy+sin(angle).toFloat()*lr+r*0.035f, r*(if(tach) 0.145f else 0.115f), if(high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250), true)
                 }
             }
-            if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.93f,cy-r*0.93f), androidx.compose.ui.geometry.Size(r*1.86f,r*1.86f), style=Stroke(r*0.035f))
+            if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.73f,cy-r*0.73f), androidx.compose.ui.geometry.Size(r*1.46f,r*1.46f), style=Stroke(r*0.035f))
             // OEM-style fixed scale: no progress ring.
             if (valid) {
                 val a = Math.toRadians(135.0+270.0*progress)
-                val tip=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
+                val tip=Offset(cx+cos(a).toFloat()*r*0.65f,cy+sin(a).toFloat()*r*0.65f)
                 val tail=Offset(cx-cos(a).toFloat()*r*0.17f,cy-sin(a).toFloat()*r*0.17f)
                 val side = Offset(-sin(a).toFloat()*r*0.026f, cos(a).toFloat()*r*0.026f)
                 val hub = Offset(cx, cy)
@@ -1413,7 +1413,7 @@ private fun MazdaIntegratedCluster(
 
         val wide = w > h*1.35f
         val mainY=if(wide) h*0.40f else h*0.285f
-        val mainR=minOf(h*(if(wide) 0.32f else 0.300f),w*0.205f)
+        val mainR=minOf(h*(if(wide) 0.32f else 0.300f),w*0.185f)
         // The two large dials sit in the same recessed fascia, with a narrow center information window.
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
             topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
