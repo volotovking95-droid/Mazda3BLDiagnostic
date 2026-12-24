@@ -574,7 +574,7 @@ private fun DiagnosticScreen(
                         Card {
                             Column(Modifier.fillMaxWidth().padding(10.dp)) {
                                 Text("Сценарий имитации (не данные автомобиля)")
-                                listOf("Обычная поездка", "Холодный запуск", "Перегрев", "Потеря данных PCM", "Низкое напряжение").forEachIndexed { index, name ->
+                                listOf("Обычная поездка", "Холодный запуск", "Перегрев", "Потеря данных PCM", "Низкое напряжение", "Ошибка двигателя", "Ошибка АКПП").forEachIndexed { index, name ->
                                     TextButton(onClick = { demoScenario = index }) { Text((if (demoScenario == index) "● " else "○ ") + name) }
                                 }
                             }
@@ -596,6 +596,9 @@ private fun DiagnosticScreen(
                         brightness = dashboardBrightness,
                         onBrightnessChange = { dashboardBrightness = it }
                     )
+                    if (demoMode && !connected && demoScenario in 5..6) {
+                        Text(if (demoScenario == 5) "ДЕМО: CHECK ENGINE • P0300" else "ДЕМО: АКПП • P0700", color = MaterialTheme.colorScheme.error)
+                    }
                     if (!demoMode) {
                         Text(
                             if (currentGear == null)
@@ -789,9 +792,15 @@ private fun DiagnosticScreen(
                     Card {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Текущие коды ЭБУ", style = MaterialTheme.typography.titleMedium)
-                            Text(dtcMessage, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
-                            val allCodes = (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" } + permanentDtcs.map { it to "Постоянная" }).distinctBy { it.first }
-                            if (allCodes.isEmpty()) Text("Коды пока не считаны. Нажми «Прочитать» во вкладке «Диагностика».")
+                            Text(if (demoMode && !connected) "Имитация кодов, не данные автомобиля" else dtcMessage, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                            val allCodes = if (demoMode && !connected) {
+                                when (demoScenario) {
+                                    5 -> listOf("P0300" to "ДЕМО — двигатель")
+                                    6 -> listOf("P0700" to "ДЕМО — АКПП")
+                                    else -> emptyList()
+                                }
+                            } else (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" } + permanentDtcs.map { it to "Постоянная" }).distinctBy { it.first }
+                            if (allCodes.isEmpty()) Text(if (demoMode && !connected) "В этом сценарии ошибки не имитируются." else "Коды пока не считаны. Нажми «Прочитать» во вкладке «Диагностика».")
                             else allCodes.forEach { (code, state) ->
                                 val info = dtcInfo(code)
                                 HorizontalDivider()
@@ -923,6 +932,11 @@ private fun DashboardScreen(
     val red = androidx.compose.ui.graphics.Color(0xFFFF414A)
     val blue = androidx.compose.ui.graphics.Color(0xFF42A5F5)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (connected || demoMode) {
+            if (coolant != null && coolant >= 110.0) Text("Высокая температура ОЖ: ${coolant.toInt()} °C", color = MaterialTheme.colorScheme.error)
+            if (voltage != null && voltage < 12.0) Text("Низкое измеренное напряжение: $voltage В", color = MaterialTheme.colorScheme.error)
+            if (rpm == null && speed == null && coolant == null) Text("Нет основных данных OBD", color = MaterialTheme.colorScheme.error)
+        }
         Card(
             colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF080B10)),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
