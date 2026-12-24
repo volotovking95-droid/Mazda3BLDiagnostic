@@ -3,16 +3,34 @@ package ru.mazda3bl.diagnostic
 /** Pure OBD-II response parsers, separated from Compose for unit testing. */
 internal fun decodeHexResponse(raw: String, service: String, pid: String): List<Int> {
     val marker = (service + pid).uppercase()
-    val responseLine = raw.uppercase().lineSequence()
-        .map { it.replace(Regex("[^0-9A-F]"), "") }
-        .firstOrNull { line ->
-            val index = line.indexOf(marker)
-            index >= 0 && line.length >= index + marker.length + 2
-        } ?: return emptyList()
-    val index = responseLine.indexOf(marker)
-    return responseLine.substring(index + marker.length).chunked(2)
-        .takeWhile { it.length == 2 }
-        .mapNotNull { it.toIntOrNull(16) }
+    val minimumBytes = when (pid.uppercase()) {
+        "00", "20", "40", "60", "80", "A0", "C0", "E0", "A4", "A6" -> 4
+        "0C", "10", "42" -> 2
+        else -> 1
+    }
+    return raw.uppercase().lineSequence().mapNotNull { line ->
+        val frame = line.trim().replace(Regex("\\s+"), "")
+        if (!frame.matches(Regex("[0-9A-F]+"))) return@mapNotNull null
+        val payload = when {
+            frame.startsWith(marker) -> frame
+            frame.matches(Regex("7E[89A-F][0-9A-F]+")) -> {
+                val rest = frame.drop(3)
+                when {
+                    rest.startsWith(marker) -> rest
+                    rest.length >= 2 && rest.drop(2).startsWith(marker) -> {
+                        val length = rest.take(2).toInt(16)
+                        if (length !in 1..7 || rest.length < 2 + length * 2) return@mapNotNull null
+                        rest.drop(2).take(length * 2)
+                    }
+                    else -> return@mapNotNull null
+                }
+            }
+            else -> return@mapNotNull null
+        }
+        val data = payload.drop(marker.length)
+        if (data.length % 2 != 0 || data.length < minimumBytes * 2) return@mapNotNull null
+        data.chunked(2).map { it.toInt(16) }
+    }.firstOrNull() ?: emptyList()
 }
 
 internal fun decodeDtcResponse(raw: String, positiveResponse: String): List<String> {
