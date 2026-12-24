@@ -15,7 +15,7 @@ internal fun decodeActualGear(bytes: List<Int>): String? {
     val gear = (bytes[1] ushr 4) and 0x0F
     return when (gear) {
         0 -> "N"
-        in 1..15 -> gear.toString()
+        1 -> "1/R" // SAE PID A4 cannot distinguish first gear from reverse.\n        in 2..15 -> gear.toString()
         else -> null
     }
 }
