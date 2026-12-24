@@ -19,7 +19,10 @@ internal fun decodeDtcResponse(raw: String, positiveResponse: String): List<Stri
     val marker = positiveResponse.uppercase()
     val responseLine = raw.uppercase().lineSequence()
         .map { it.replace(Regex("[^0-9A-F]"), "") }
-        .firstOrNull { it.contains(marker) } ?: return emptyList()
+        .firstOrNull { line ->
+            val start = line.indexOf(marker)
+            start >= 0 && line.length >= start + marker.length + 4
+        } ?: return emptyList()
     val start = responseLine.indexOf(marker)
     val payload = responseLine.substring(start + marker.length)
     val codes = mutableListOf<String>()
