@@ -62,4 +62,17 @@ class OBDResponseParserTest {
         assertEquals(listOf("P0133"), decodeDtcResponse("43 01 33 00 00", "43"))
     }
 
+    @Test
+    fun skipsHeaderOnlyEcuAndUsesFirstCompletePidResponse() {
+        assertEquals(
+            listOf(0x1A, 0xF8),
+            decodeHexResponse("7E8 03 41 0C\\r\\n7E9 04 41 0C 1A F8", "41", "0C")
+        )
+    }
+
+    @Test
+    fun ignoresIncompleteTrailingDtcBytes() {
+        assertEquals(listOf("P0133"), decodeDtcResponse("43 01 33 FF", "43"))
+    }
+
 }
