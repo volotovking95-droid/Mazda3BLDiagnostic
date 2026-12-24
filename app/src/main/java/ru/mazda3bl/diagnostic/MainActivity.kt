@@ -358,6 +358,10 @@ private fun DiagnosticScreen(
                 7 -> add("07", "ltft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
                 0 -> add("0E", "timing") { b -> b.firstOrNull()?.let { it / 2.0 - 64.0 } }
             }
+            if (pollCycle % 2 == 0) {
+                add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
+                if (values["fuelRate"] == null) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
+            }
             if (pollCycle % 10 == 0) {
                 val fuel = readPid("2F")
                 fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
@@ -713,6 +717,8 @@ private fun DiagnosticScreen(
                         throttle = if (demoMode && !connected) (if (demoScenario == 3) null else 8.5) else readings["throttle"],
                         fuelLevel = if (demoMode && !connected) 68.0 else fuelLevel,
                         odometer = if (demoMode && !connected) 184250.0 else odometer,
+                        fuelRate = if (demoMode && !connected) (if (demoScenario == 3) null else if (demoScenario == 1) 1.5 else 0.8 + demoSpeed * 0.065) else if (connected) readings["fuelRate"] else null,
+                        maf = if (connected) readings["maf"] else null,
                         brightness = dashboardBrightness,
                         onBrightnessChange = { dashboardBrightness = it }
                     )
@@ -1124,6 +1130,7 @@ private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
     rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
     load: Double?, throttle: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
+    fuelRate: Double?, maf: Double?,
     brightness: Float, onBrightnessChange: (Float) -> Unit
 ) {
     val silver = androidx.compose.ui.graphics.Color(0xFFE7EBEF)
@@ -1155,9 +1162,10 @@ private fun DashboardScreen(
                     }
                 }
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                val consumption = instantFuelDisplay(fuelRate, maf, rpm, speed)
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
-                    odometer = odometer, gear = gear, brightness = brightness,
+                    odometer = odometer, gear = gear, brightness = brightness, consumption = consumption,
                     modifier = Modifier.fillMaxWidth().height(390.dp)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1215,7 +1223,7 @@ private fun DashboardScreen(
 @Composable
 private fun MazdaIntegratedCluster(
     rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
-    brightness: Float, modifier: Modifier = Modifier
+    brightness: Float, consumption: String, modifier: Modifier = Modifier
 ) {
     // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
     val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 65f), label = "rpm-needle").value
@@ -1374,6 +1382,8 @@ private fun MazdaIntegratedCluster(
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
         label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
 
+        label("РАСХОД",w*0.5f,h*0.635f,mainR*0.10f,android.graphics.Color.LTGRAY,true)
+        label(consumption,w*0.5f,h*0.685f,mainR*0.115f,android.graphics.Color.WHITE,true)
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
         val miniY=h*0.775f
         val miniR=minOf(h*0.115f,w*0.10f)
@@ -1753,4 +1763,14 @@ private fun SessionLineChart(points: List<Pair<Long, Double>>, comparison: List<
     Text("Выбор точки")
     Slider(value = cursor, onValueChange = { cursor = it })
     nearest?.let { Text(String.format(java.util.Locale.US, "Ближайшая выборка: %.1f с • %.2f", it.first / 1000.0, it.second)) }
+}
+
+internal fun instantFuelDisplay(rate: Double?, maf: Double?, rpm: Double?, speed: Double?): String {
+    if (rpm == null || speed == null || !rpm.isFinite() || !speed.isFinite() || rpm < 0 || speed < 0) return "—"
+    val direct = rate?.takeIf { it.isFinite() && it >= 0 }
+    val estimated = maf?.takeIf { it.isFinite() && it >= 0 }?.let { it * 3600.0 / (14.7 * 745.0) }
+    val hourly = if (rpm == 0.0) 0.0 else direct ?: estimated ?: return "—"
+    val prefix = if (direct == null && rpm > 0) "≈" else ""
+    return if (speed >= 5.0) prefix + String.format(java.util.Locale.US, "%.1f л/100 км", hourly * 100.0 / speed)
+    else prefix + String.format(java.util.Locale.US, "%.1f л/ч", hourly)
 }
