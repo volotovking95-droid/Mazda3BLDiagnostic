@@ -87,6 +87,19 @@ private fun DiagnosticScreen(
     requestPermission: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sessionStore = remember { SessionStore(java.io.File(context.filesDir, "sessions")) }
+    var sessionFiles by remember { mutableStateOf(sessionStore.list()) }
+    var activeSession by remember { mutableStateOf<java.io.File?>(null) }
+    var sessionPaused by remember { mutableStateOf(false) }
+    var sessionError by remember { mutableStateOf("") }
+    suspend fun saveSessionSample(demo: Boolean, values: Map<String, Double>) {
+        val file = activeSession ?: return
+        if (sessionPaused || file.name.startsWith("demo_") != demo) return
+        try { withContext(Dispatchers.IO) { sessionStore.append(file, System.currentTimeMillis(), values) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { sessionError = "Ошибка записи: ${e.message}"; sessionPaused = true }
+    }
     // ELM327 is a single-command/response channel: serialize all requests so
     // polling and manual diagnostics cannot consume each other's responses.
     val commandMutex = remember { Mutex() }
@@ -275,6 +288,7 @@ private fun DiagnosticScreen(
                 } else null
             }
             readings = values
+            saveSessionSample(false, fresh)
             sampleStats = sampleStats.toMutableMap().apply {
                 fresh.forEach { (key, value) -> recordSample(get(key), value)?.let { put(key, it) } }
             }
@@ -531,6 +545,14 @@ private fun DiagnosticScreen(
                 val wave = (kotlin.math.sin(phase * 0.022857142857) + 1.0) / 2.0
                 demoRpm = 850.0 + wave * 2850.0
                 demoSpeed = (kotlin.math.sin(phase * 0.010714285714).coerceAtLeast(0.0) * 118.0)
+                if (phase % 10 == 0) {
+                    val demoValues = when (demoScenario) {
+                        3 -> emptyMap()
+                        1 -> mapOf("rpm" to 1300.0, "speed" to 0.0, "coolant" to -10.0)
+                        else -> mapOf("rpm" to demoRpm, "speed" to demoSpeed, "coolant" to if (demoScenario == 2) 115.0 else 90.0)
+                    }
+                    saveSessionSample(true, demoValues + ("adapterVoltage" to if (demoScenario == 4) 11.4 else 14.2))
+                }
                 phase++
                 delay(100)
             }
@@ -574,6 +596,7 @@ private fun DiagnosticScreen(
                         onClick = { selectedTab = 3 },
                         text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
+                    Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
                 }
             }
             if (selectedTab == 0) {
@@ -617,6 +640,28 @@ private fun DiagnosticScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                }
+            } else if (selectedTab == 4) {
+                item {
+                    Text("Сессии диагностики", style = MaterialTheme.typography.titleLarge)
+                    Text(activeSession?.let { if (sessionPaused) "Запись на паузе" else "Запись: ${if (it.name.startsWith("demo_")) "ДЕМО" else "OBD"}" } ?: "Запись остановлена")
+                    if (sessionError.isNotBlank()) Text(sessionError, color = MaterialTheme.colorScheme.error)
+                    Button(enabled = activeSession == null && (connected || demoMode), onClick = {
+                        try { activeSession = sessionStore.start(demoMode && !connected); sessionPaused = false; sessionError = ""; sessionFiles = sessionStore.list() }
+                        catch (e: Exception) { sessionError = e.message ?: "Не удалось создать сессию" }
+                    }) { Text("Начать запись") }
+                    Row {
+                        TextButton(enabled = activeSession != null, onClick = { sessionPaused = !sessionPaused }) { Text(if (sessionPaused) "Продолжить" else "Пауза") }
+                        TextButton(enabled = activeSession != null, onClick = { activeSession = null; sessionPaused = false; sessionFiles = sessionStore.list() }) { Text("Завершить") }
+                    }
+                    Text("Сохранённые сессии", style = MaterialTheme.typography.titleMedium)
+                }
+                items(sessionFiles, key = { it.name }) { file ->
+                    Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(if (file.name.startsWith("demo_")) "Демонстрационная сессия" else "Диагностическая сессия")
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.name.split("_").getOrNull(1)?.toLongOrNull() ?: file.lastModified())))
+                        Text(file.name, style = MaterialTheme.typography.bodySmall)
+                    } }
                 }
             } else if (selectedTab == 3) {
                 item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
