@@ -101,6 +101,12 @@ private fun DiagnosticScreen(
     var reconnectEnabled by remember { mutableStateOf(false) }
     var reconnectJob by remember { mutableStateOf<Job?>(null) }
     var exchangeLog by remember { mutableStateOf<List<String>>(emptyList()) }
+    var requestCount by remember { mutableStateOf(0L) }
+    var transportFailures by remember { mutableStateOf(0L) }
+    var noDataCount by remember { mutableStateOf(0L) }
+    var lastLatencyMs by remember { mutableStateOf(0L) }
+    var averageLatencyMs by remember { mutableStateOf(0.0) }
+    var completedRequests by remember { mutableStateOf(0L) }
     var rpm by remember { mutableStateOf("--") }
     var speed by remember { mutableStateOf("--") }
     var currentGear by remember { mutableStateOf<String?>(null) }
@@ -149,7 +155,9 @@ private fun DiagnosticScreen(
     }
 
     suspend fun command(cmd: String): String = commandMutex.withLock {
-        val response = withContext(Dispatchers.IO) {
+        val started = android.os.SystemClock.elapsedRealtime()
+        requestCount++
+        val response = try { withContext(Dispatchers.IO) {
             val s = socket ?: throw IOException("Нет Bluetooth-соединения")
             val out = s.outputStream
             val input = s.inputStream
@@ -178,7 +186,19 @@ private fun DiagnosticScreen(
             if (!result.contains(">")) throw IOException("ELM327: нет завершённого ответа")
             result.toString().replace(">", "").trim()
         }
-        exchangeLog = (exchangeLog + "$cmd → ${response.take(240)}").takeLast(40)
+        } catch (e: CancellationException) {
+            requestCount--
+            throw e
+        } catch (e: Exception) {
+            transportFailures++
+            exchangeLog = (exchangeLog + "$cmd → ОШИБКА: ${e.message}").takeLast(40)
+            throw e
+        }
+        lastLatencyMs = android.os.SystemClock.elapsedRealtime() - started
+        completedRequests++
+        averageLatencyMs += (lastLatencyMs - averageLatencyMs) / completedRequests
+        if (response.contains("NO DATA", true) || response.isBlank()) noDataCount++
+        exchangeLog = (exchangeLog + "$cmd [${lastLatencyMs} мс] → ${response.take(240)}").takeLast(40)
         response
     }
 
@@ -725,6 +745,11 @@ private fun DiagnosticScreen(
                         Text(pidSupport)
                         HorizontalDivider()
                         Text("Журнал ELM327 (последние 40 ответов)", style = MaterialTheme.typography.titleMedium)
+                        Text("Запросов ELM327: $requestCount | Завершено: $completedRequests")
+                        Text("Ошибок транспорта: $transportFailures | NO DATA / пусто: $noDataCount")
+                        Text("Последний ответ: $lastLatencyMs мс | Среднее: ${averageLatencyMs.toLong()} мс")
+                        Text("Время включает Bluetooth и обработку ELM327, а не только ЭБУ.", fontSize = 11.sp)
+                        TextButton(onClick = { requestCount = 0; transportFailures = 0; noDataCount = 0; lastLatencyMs = 0; averageLatencyMs = 0.0; completedRequests = 0; exchangeLog = emptyList() }, enabled = !connected && !connecting) { Text("Сбросить статистику") }
                         exchangeLog.takeLast(40).forEach { Text(it, fontSize = 11.sp) }
                     }
                 }
