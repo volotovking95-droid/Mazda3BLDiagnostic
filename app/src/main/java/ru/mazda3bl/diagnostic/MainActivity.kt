@@ -105,6 +105,7 @@ private fun DiagnosticScreen(
     var odometer by remember { mutableStateOf<Double?>(null) }
     var readings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var pidSupport by remember { mutableStateOf("Не проверено") }
+    var supportedPids by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var ecuResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var discoveryStatus by remember { mutableStateOf("Поиск ещё не запускался") }
     var discovering by remember { mutableStateOf(false) }
@@ -256,6 +257,16 @@ private fun DiagnosticScreen(
         try {
             command("ATH1")
             val raw = command("0100")
+            val supported = linkedSetOf<Int>()
+            var pageBase = 0x00
+            var pageRaw = raw
+            for (pageIndex in 0 until 8) {
+                if (pageIndex > 0) pageRaw = command("01" + pageBase.toString(16).padStart(2, '0'))
+                val pageSupported = decodeSupportedPids(pageRaw, pageBase)
+                supported.addAll(pageSupported)
+                if (pageSupported.contains(pageBase + 0x20) && pageBase < 0xE0) pageBase += 0x20 else break
+            }
+            supportedPids = supported
             command("ATH0")
             val compact = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
             val found = linkedSetOf<String>()
@@ -269,7 +280,7 @@ private fun DiagnosticScreen(
                 compact.contains("4100") -> "ЭБУ ответил, но ELM327 не передал CAN ID. Нельзя определить число блоков."
                 else -> "Ответ на 0100 не обнаружен. Это не доказывает отсутствие других блоков."
             }
-            pidSupport = raw.ifBlank { pidSupport }
+            pidSupport = if (raw.isBlank()) pidSupport else raw + if (supported.isNotEmpty()) "\nПоддерживаемые PID: " + supported.sorted().joinToString(", ") { it.toString(16).uppercase().padStart(2, '0') } else "\nКарта поддерживаемых PID не получена."
         } catch (e: Exception) {
             try { command("ATH0") } catch (_: Exception) {}
             discoveryStatus = "Ошибка поиска: ${e.message ?: "нет данных"}"
@@ -659,7 +670,7 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
                     color = if (adapterConnected) androidx.compose.ui.graphics.Color(0xFF45D483) else MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.titleSmall
                 )
-                Text("OBD-II Mode 01: ${if (adapterConnected) pidSupport else "нет соединения"}", style = MaterialTheme.typography.bodySmall)
+                Text("OBD-II Mode 01 (ответивший ЭБУ двигателя): ${if (adapterConnected) pidSupport else "нет соединения"}", style = MaterialTheme.typography.bodySmall)
                 Text("Важно: подключение адаптера не означает, что все блоки автомобиля опрошены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
         }
