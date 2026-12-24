@@ -230,6 +230,7 @@ private fun DiagnosticScreen(
     var storedDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var permanentDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var freezeFrame by remember { mutableStateOf("Стоп-кадр не считан") }
     var dtcMessage by remember { mutableStateOf("Ошибки ещё не считаны.") }
     var showClearDtcDialog by remember { mutableStateOf(false) }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
@@ -563,6 +564,7 @@ private fun DiagnosticScreen(
         }
         if (positive) {
             mil = null
+            freezeFrame = "Стоп-кадр не считан"
             storedDtcs = emptyList()
             pendingDtcs = emptyList()
             return "ЭБУ подтвердил очистку сохранённых и ожидающих кодов. Постоянные коды (Mode 0A) не удаляются этой командой."
@@ -969,6 +971,7 @@ private fun DiagnosticScreen(
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Коды неисправностей OBD-II", style = MaterialTheme.typography.titleMedium)
                         Text(dtcMessage, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                        Text(freezeFrame, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 scope.launch {
@@ -977,6 +980,25 @@ private fun DiagnosticScreen(
                                         storedDtcs = readDtcService("03", "43")
                                         pendingDtcs = readDtcService("07", "47")
                                         permanentDtcs = readDtcService("0A", "4A")
+                                        freezeFrame = "Стоп-кадр не получен"
+                                        val cause = decodeHexResponse(command("020200"), "42", "02")
+                                        if (cause.size >= 3 && cause[0] == 0 && (cause[1] != 0 || cause[2] != 0)) {
+                                            val code = "PCBU"[cause[1] shr 6].toString() + (cause[1] shr 4 and 3) + String.format(java.util.Locale.US, "%01X%02X", cause[1] and 15, cause[2])
+                                            val lines = mutableListOf("Стоп-кадр $code (00)")
+                                            for ((pid, label) in listOf("0C" to "Обороты", "0D" to "Скорость", "05" to "ОЖ", "04" to "Нагрузка")) {
+                                                val b = decodeHexResponse(command("02${pid}00"), "42", pid)
+                                                if (b.size >= 2 && b[0] == 0) {
+                                                    val value = when (pid) {
+                                                        "0C" -> if (b.size >= 3) ((b[1]*256+b[2])/4.0).toString()+" об/мин" else null
+                                                        "0D" -> "${b[1]} км/ч"
+                                                        "05" -> "${b[1]-40} °C"
+                                                        else -> "${b[1]*100.0/255.0} %"
+                                                    }
+                                                    if (value != null) lines.add("$label: $value")
+                                                }
+                                            }
+                                            freezeFrame = lines.joinToString("\n")
+                                        }
                                         saveSessionSample(false, (storedDtcs.map { "DTC_stored_$it" } + pendingDtcs.map { "DTC_pending_$it" } + permanentDtcs.map { "DTC_permanent_$it" }).associateWith { 1.0 })
                                         dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
                                     } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" }
