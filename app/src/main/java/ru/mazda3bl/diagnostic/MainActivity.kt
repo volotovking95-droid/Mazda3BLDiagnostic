@@ -347,7 +347,7 @@ private fun DiagnosticScreen(
                 currentGear = gearStatus?.let { "код $it" } ?: decodeActualGearRatio(gearBytes)?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
             }
 
-            pollCycle = (pollCycle + 1) % 40
+            pollCycle = (pollCycle + 1) % 80
             val values = readings.toMutableMap()
             val fresh = mutableMapOf<String, Double>()
             rpm.toDoubleOrNull()?.let { fresh["rpm"] = it }
@@ -386,10 +386,10 @@ private fun DiagnosticScreen(
             }
             if (pollCycle % 2 == 0) {
                 add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
-                if (values["fuelRate"] == null) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
+                if (values["fuelRate"] == null && pollCycle % 8 != 3) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
             }
             if (pollCycle % 10 == 0) {
-                mil = readPid("01").firstOrNull()?.let { (it and 128) != 0 }
+                mil = readPid("01").takeIf { it.size >= 4 }?.firstOrNull()?.let { (it and 128) != 0 }
                 val fuel = readPid("2F")
                 fuelLevel = fuel.firstOrNull()?.let { it * 100.0 / 255.0 }
                 values.remove("fuelLevel"); fuelLevel?.let { values["fuelLevel"]=it; fresh["fuelLevel"]=it }
@@ -408,6 +408,7 @@ private fun DiagnosticScreen(
                         (odo[2].toLong() shl 8) or odo[3].toLong()).toDouble() / 10.0
                 } else null
             }
+            if (coreResponses == 0 && consecutiveFailures >= 2) { values.clear(); fresh.clear(); mil = null }
             readings = values
             saveSessionSample(false, fresh)
             sampleStats = sampleStats.toMutableMap().apply {
@@ -426,14 +427,14 @@ private fun DiagnosticScreen(
                 status = "Адаптер подключён, ЭБУ не отвечает"
                 lastPollError = "Нет ответа на основные PID; проверь зажигание и журнал 010C/010D/0105"
                 if (consecutiveFailures >= 3) {
-                    currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
+                    currentGear = null; fuelLevel = null; odometer = null; mil = null; readings = emptyMap()
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
-            currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
+            currentGear = null; fuelLevel = null; odometer = null; mil = null; readings = emptyMap()
             consecutiveFailures++
             status = "Ошибка обмена с ЭБУ"
             if (consecutiveFailures >= 3) {
@@ -649,7 +650,7 @@ private fun DiagnosticScreen(
         socket = null
         connected = false
         rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
-        currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
+        currentGear = null; fuelLevel = null; odometer = null; mil = null; readings = emptyMap()
         supportedPids = emptySet(); consecutiveFailures = 0
         addressedResponses = emptyList(); ecuResponses = emptyList()
         discoveryStatus = "Нет соединения"
