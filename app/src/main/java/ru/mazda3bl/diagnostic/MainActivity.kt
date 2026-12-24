@@ -1036,7 +1036,14 @@ private fun DiagnosticScreen(
             }
             items(referenceParameters) { parameter ->
                 val value = readings[parameter.key]
-                ParameterRow(parameter, value)
+                val warmIdle = connected && (rpm.toDoubleOrNull()?.let { it in 550.0..1000.0 } == true) && speed.toDoubleOrNull() == 0.0 && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
+                val eligible = when(parameter.key) {
+                    "rpm","load","maf","map","throttle","timing" -> warmIdle
+                    "coolant" -> connected && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
+                    "ecuVoltage" -> connected && (rpm.toDoubleOrNull()?.let { it > 0 } == true)
+                    else -> false
+                }
+                ParameterRow(parameter, value, eligible)
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1104,7 +1111,7 @@ private fun DiagnosticScreen(
                                     6 -> listOf("P0700" to "ДЕМО — АКПП")
                                     else -> emptyList()
                                 }
-                            } else (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" } + permanentDtcs.map { it to "Постоянная" }).distinctBy { it.first }
+                            } else (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" } + permanentDtcs.map { it to "Постоянная" }).groupBy { it.first }.map { (code, entries) -> code to entries.map { it.second }.distinct().joinToString(" / ") }
                             if (allCodes.isEmpty()) Text(if (demoMode && !connected) "В этом сценарии ошибки не имитируются." else "Коды пока не считаны. Нажми «Прочитать» во вкладке «Диагностика».")
                             else allCodes.forEach { (code, state) ->
                                 val info = dtcInfo(code)
@@ -1794,6 +1801,14 @@ private val commonDtcCodes = listOf(
  DtcInfo("P0442","Небольшая утечка системы EVAP","крышка бака, шланги, клапан продувки или адсорбер","крышку бака, шланги и клапаны EVAP; при необходимости дым-тест"),
  DtcInfo("P0455","Крупная утечка системы EVAP","крышка бака, отсоединённый шланг, клапан или адсорбер","крышку, магистрали и клапаны EVAP"),
  DtcInfo("P0500","Неисправность сигнала скорости автомобиля","датчик скорости/ABS, проводка, разъёмы или связь блоков","скорость по ABS и ЭБУ, проводку и другие коды ABS"),
+ DtcInfo("P0128","Температура ОЖ ниже ожидаемой для термостата","термостат, датчик ECT, уровень ОЖ","проверить динамику прогрева и показания ECT"),
+ DtcInfo("P0335","Цепь датчика положения коленвала","датчик, проводка, разъём, задающий диск","проверить сигнал и питание по схеме"),
+ DtcInfo("P0340","Цепь датчика положения распредвала","датчик, проводка, питание или синхронизация","проверить сигнал и связанные коды"),
+ DtcInfo("P0715","Цепь датчика входной скорости АКПП","датчик, разъём, проводка или TCM","считать данные входной скорости и коды TCM"),
+ DtcInfo("P0720","Цепь датчика выходной скорости АКПП","датчик, проводка или TCM","сравнить выходную скорость с другими данными"),
+ DtcInfo("P0730","Неверное передаточное отношение АКПП","проскальзывание, уровень жидкости, давление или датчики","считать коды TCM и проверить жидкость по процедуре Mazda"),
+ DtcInfo("U0100","Потеря связи с ECM/PCM","питание, масса, CAN или блок PCM","проверить питание и сетевые коды"),
+ DtcInfo("U0101","Потеря связи с TCM","питание, масса, CAN или блок TCM","проверить питание и сетевые коды"),
  DtcInfo("P0700","ЭБУ сообщает о неисправности управления трансмиссией","в TCM есть отдельный код; возможны датчики, соленоиды, питание или проводка АКПП","считать отдельные коды TCM; P0700 не указывает конкретную деталь")
 )
 private fun dtcInfo(code: String): DtcInfo = commonDtcCodes.firstOrNull { it.code == code } ?: when {
@@ -1827,13 +1842,13 @@ private val referenceParameters = listOf(
 )
 
 @Composable
-private fun ParameterRow(parameter: ReferenceParameter, value: Double?) {
+private fun ParameterRow(parameter: ReferenceParameter, value: Double?, eligible: Boolean) {
     val numericValue = value ?: Double.NaN
     val available = numericValue.isFinite()
     val inRange = available && numericValue >= parameter.low && numericValue <= parameter.high
-    val deviation = if (available && parameter.nominal != 0.0) (numericValue - parameter.nominal) / kotlin.math.abs(parameter.nominal) * 100.0 else null
-    val status = when { !available -> "Нет данных"; inRange -> "В диапазоне"; else -> "Проверить" }
-    val color = when { !available -> MaterialTheme.colorScheme.secondary; inRange -> androidx.compose.ui.graphics.Color(0xFF63C78A); else -> androidx.compose.ui.graphics.Color(0xFFFFB74D) }
+    val deviation = if (available && eligible && parameter.nominal != 0.0 && parameter.key != "coolant" && parameter.key != "iat") (numericValue - parameter.nominal) / kotlin.math.abs(parameter.nominal) * 100.0 else null
+    val status = when { !available -> "Нет данных"; !eligible -> "Условия не подтверждены"; inRange -> "В ориентире"; else -> "Вне ориентира" }
+    val color = when { !available || !eligible -> MaterialTheme.colorScheme.secondary; inRange -> androidx.compose.ui.graphics.Color(0xFF63C78A); else -> androidx.compose.ui.graphics.Color(0xFFFFB74D) }
     Card {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1844,7 +1859,7 @@ private fun ParameterRow(parameter: ReferenceParameter, value: Double?) {
                 Text(if (available) String.format(java.util.Locale.US, "%.1f %s", numericValue, parameter.unit) else "—", style = MaterialTheme.typography.titleLarge)
                 Text("Ориентир: ${parameter.low}–${parameter.high} ${parameter.unit}", style = MaterialTheme.typography.bodySmall)
             }
-            Text(if (deviation != null) String.format(java.util.Locale.US, "Отклонение от условного номинала %.1f%%", deviation) else "Отклонение: нет данных", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+            Text(if (deviation != null) String.format(java.util.Locale.US, "Отклонение от условного номинала %.1f%%", deviation) else "Процент отклонения не применим или условия не подтверждены", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
             Text(parameter.condition, style = MaterialTheme.typography.bodySmall)
             Text(parameter.note, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
         }
