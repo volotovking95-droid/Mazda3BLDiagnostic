@@ -1319,12 +1319,13 @@ private fun MazdaIntegratedCluster(
             scaleValues.forEach { value ->
                 val fraction = if (isTemp) (value + 20) / 150.0 else value / 100.0
                 val angle = Math.toRadians(135.0 + 270.0 * fraction)
+                val labelRadius = r * if (isTemp && value == 130) 0.43f else if (!isTemp && value % 20 != 0) 0.48f else 0.63f
                 val ink = if (isTemp && value < 60) android.graphics.Color.rgb(66,165,245) else if (isTemp && value >= 110) android.graphics.Color.rgb(255,65,74) else android.graphics.Color.WHITE
-                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*r*0.60f, cy + sin(angle).toFloat()*r*0.60f+r*0.065f, r*(if(isTemp) 0.19f else 0.16f), ink, true)
+                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*labelRadius, cy + sin(angle).toFloat()*labelRadius+r*0.065f, r*(if(isTemp) 0.18f else 0.15f), ink, true)
             }
             if (valid) {
                 val a=Math.toRadians(135.0+270.0*progress)
-                val tip=Offset(cx+cos(a).toFloat()*r*0.72f,cy+sin(a).toFloat()*r*0.72f)
+                val tip=Offset(cx+cos(a).toFloat()*r*0.43f,cy+sin(a).toFloat()*r*0.43f)
                 drawLine(red.copy(alpha=0.20f),Offset(cx,cy),tip,4.dp.toPx(),StrokeCap.Round)
                 drawLine(red,Offset(cx,cy),tip,1.8.dp.toPx(),StrokeCap.Round)
             }
@@ -1369,9 +1370,9 @@ private fun MazdaIntegratedCluster(
         label(gear ?: "—",w*0.5f,h*0.325f,mainR*(if((gear?.length ?: 0)>3) 0.13f else 0.28f),android.graphics.Color.rgb(255,255,255),true)
         label("ОДОМЕТР",w*0.5f,h*0.405f,mainR*0.095f,android.graphics.Color.rgb(137,147,158),true)
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
-        label(odoText,w*0.5f,h*0.455f,mainR*0.12f,android.graphics.Color.rgb(255,255,255),true)
+        label(odoText,w*0.5f,h*0.455f,mainR*0.135f,android.graphics.Color.rgb(255,255,255),true)
 
-        label("РАСХОД",w*0.5f,h*0.535f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
+        label("МГНОВЕННЫЙ РАСХОД",w*0.5f,h*0.535f,mainR*0.12f,android.graphics.Color.LTGRAY,true)
         label(consumption,w*0.5f,h*0.58f,mainR*0.18f,android.graphics.Color.WHITE,true)
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
         val miniY=h*0.745f
