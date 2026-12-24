@@ -25,6 +25,19 @@ internal class SessionStore(private val directory: File) {
         val stride = maxOf(1, kotlin.math.ceil((count - 1).toDouble() / (limit - 1)).toInt())
         return file.useLines { lines -> lines.drop(1).mapNotNull { parse(it) }.filterIndexed { index, _ -> index % stride == 0 || index == count - 1 }.toList() }
     }
+    fun duration(file: File): Long? {
+        var first: Long? = null
+        var last: Long? = null
+        file.useLines { lines -> lines.drop(1).forEach { line ->
+            val f = line.split(',')
+            val t = f.firstOrNull()?.toLongOrNull()
+            if (f.size == 3 && t != null && f[2].toDoubleOrNull()?.isFinite() == true) {
+                first = first?.let { minOf(it, t) } ?: t
+                last = last?.let { maxOf(it, t) } ?: t
+            }
+        } }
+        return first?.let { (last ?: it) - it }
+    }
     fun summarize(file: File): Map<String, SampleStats> {
         val stats = mutableMapOf<String, SampleStats>()
         file.useLines { lines -> lines.drop(1).forEach { line ->
