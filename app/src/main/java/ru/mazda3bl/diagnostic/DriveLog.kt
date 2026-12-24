@@ -8,14 +8,15 @@ internal data class DriveLog(
     val average get() = if (km >= 0.1 && liters > 0) liters * 100 / km else null
     fun range(level: Double?, capacity: Int): Int? {
         val avg = average ?: return null
-        if (km < 1 || level == null || level !in 0.0..100.0 || capacity !in 1..200) return null
-        return (capacity * level / avg).toInt()
+        if (km < 1 || !avg.isFinite() || avg <= 0.0) return null
+        val remaining = MazdaBL.remaining(level,capacity) ?: return null
+        return (remaining * 100.0 / avg).toInt()
     }
     fun sample(ms: Long, speed: Double?, rpm: Double?, direct: Double?, maf: Double?): DriveLog {
         if (speed == null || rpm == null || speed !in 0.0..255.0 || rpm !in 0.0..16500.0)
             return copy(previous = null)
         val valid = direct?.takeIf { it.isFinite() && it >= 0 }
-        val rate = if (rpm == 0.0) 0.0 else valid ?: maf?.takeIf { it.isFinite() && it >= 0 }?.let { it * 3600 / (14.7 * 745) }
+        val rate = if (rpm == 0.0) 0.0 else valid ?: MazdaBL.mafRate(maf)
         val p = DrivePoint(ms, speed, rpm, rate, valid == null && rpm > 0)
         val last = previous
         val recent = history.filter { ms - it.ms in 0..60000L }

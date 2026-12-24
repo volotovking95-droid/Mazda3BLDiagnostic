@@ -10,7 +10,7 @@ internal fun demoMotion(selector: String, requested: Double, previous: String, a
         else -> requested.coerceIn(0.0, 240.0)
     }
     if (selector == "P" || selector == "N") return DemoMotion(0.0, 800.0, selector)
-    if (selector == "R") return DemoMotion(speed, 800.0 + speed * 80, "R")
+    if (selector == "R") return DemoMotion(speed, MazdaBL.shaftRpm(speed, MazdaBL.reverse).coerceAtLeast(800.0), "R")
     val last = previous.lastOrNull()?.digitToIntOrNull() ?: 1
     val step = when {
         speed >= 75 || (last >= 4 && speed >= 66) -> 4
@@ -18,9 +18,9 @@ internal fun demoMotion(selector: String, requested: Double, previous: String, a
         speed >= 22 || (last >= 2 && speed >= 16) -> 2
         else -> 1
     }
-    val ratio = when (step) { 1 -> 111.0; 2 -> 65.0; 3 -> 43.0; else -> 31.0 }
+    val ratio = MazdaBL.forward[step-1]
     val slip = if (accelerating) (speed * 35).coerceAtMost(290.0) else 0.0
-    return DemoMotion(speed, (speed * ratio + slip).coerceIn(800.0, 7900.0), "$selector$step")
+    return DemoMotion(speed, (MazdaBL.shaftRpm(speed, ratio) + slip).coerceIn(800.0, 7900.0), "$selector$step")
 }
 
 internal fun adapterReport(id: String, protocol: String, voltage: String, samples: List<Pair<String,Long>>): String {

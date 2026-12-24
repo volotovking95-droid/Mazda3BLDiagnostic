@@ -242,7 +242,11 @@ private fun DiagnosticScreen(
     val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) }
     var retryAllowed by remember { mutableStateOf(settings.getBoolean("retryAllowed",true)) }
     var retries by remember { mutableIntStateOf(0) }
-    var tank by remember { mutableStateOf(settings.getString("tankLiters","") ?: "") }
+    var tank by remember { mutableStateOf(MazdaBL.capacity(settings.getString("tankLiters", null)).toString()) }
+    fun saveTank(text: String) {
+        tank = text
+        settings.edit().putString("tankLiters", MazdaBL.capacity(text).toString()).apply()
+    }
     var drive by remember { mutableStateOf(DriveLog()) }
     var simulator by remember { mutableStateOf(DriveLog()) }
     var demoSelector by remember { mutableStateOf("D") }
@@ -793,7 +797,7 @@ private fun DiagnosticScreen(
         } else autoGear
     }
     val panelRange = if (showRange && (connected || demoActive && demoScenario != 3))
-        (if (demoActive) simulator else drive).range(if (demoActive) demoFuel.toDouble() else fuelLevel, tank.toIntOrNull() ?: 0)
+        (if (demoActive) simulator else drive).range(if (demoActive) demoFuel.toDouble() else fuelLevel, MazdaBL.capacity(tank))
         else null
     val panelAtf = if (!showAtf) null else if (demoActive) when(demoScenario) {
         1 -> -8.0
@@ -858,7 +862,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.9.1", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.9.2", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -960,7 +964,7 @@ private fun DiagnosticScreen(
                             Switch(checked = showRange, onCheckedChange = { showRange = it })
                             Text("Запас хода под уровнем топлива")
                         }
-                        Text("Введите объём бака в разделе «Поездка». Расчёт после 1 км.",style=MaterialTheme.typography.bodySmall)
+                        Text("Бак ${MazdaBL.capacity(tank)} л. Запас хода рассчитывается после 1 км с известным расходом и уровнем топлива.",style=MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Switch(checked = showAtf, onCheckedChange = { showAtf = it })
                             Text("Температура АКПП при наличии данных")
@@ -983,10 +987,11 @@ private fun DiagnosticScreen(
                         )
                     }
                 }
+                item { VehicleProfileCard(tank) { saveTank(MazdaBL.tankLiters.toString()) } }
                 item {
                     TripPanel(if (demoActive) simulator else drive, demoActive,
                         if (demoActive && demoScenario != 3) demoFuel.toDouble() else if (connected) fuelLevel else null,
-                        tank, { tank = it; settings.edit().putString("tankLiters", it).apply() },
+                        tank, { saveTank(it) },
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
             } else if (selectedTab == 4) {
@@ -2169,7 +2174,7 @@ private fun SessionLineChart(points: List<Pair<Long, Double>>, comparison: List<
 internal fun instantFuelDisplay(rate: Double?, maf: Double?, rpm: Double?, speed: Double?): String {
     if (rpm == null || speed == null || !rpm.isFinite() || !speed.isFinite() || rpm < 0 || speed < 0) return "—"
     val direct = rate?.takeIf { it.isFinite() && it >= 0 }
-    val estimated = maf?.takeIf { it.isFinite() && it >= 0 }?.let { it * 3600.0 / (14.7 * 745.0) }
+    val estimated = MazdaBL.mafRate(maf)
     val hourly = if (rpm == 0.0) 0.0 else direct ?: estimated ?: return "—"
     val prefix = if (direct == null && rpm > 0) "≈" else ""
     return if (speed >= 5.0) prefix + String.format(java.util.Locale.US, "%.1f л/100 км", hourly * 100.0 / speed)
@@ -2183,19 +2188,28 @@ private fun TripPanel(log: DriveLog, demo: Boolean, level: Double?, tank: String
     val unit = listOf("км/ч","об/мин","л/ч")[metric]
     fun value(p: DrivePoint): Double? = when(metric) { 0 -> p.speed; 1 -> p.rpm; else -> p.rate }
     fun fmt(x: Double?) = x?.let { String.format(java.util.Locale.US,"%.2f",it) } ?: "—"
-    val rangeKm = log.range(level,tank.toIntOrNull() ?: 0)
+    val capacity = MazdaBL.capacity(tank)
+    val rangeKm = log.range(level,capacity)
+    val remaining = MazdaBL.remaining(level,capacity)
     Card {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(if (demo) "Поездка • ДЕМО" else "Поездка • OBD", style=MaterialTheme.typography.titleLarge)
             Text("Учтено ${fmt(log.km)} км  •  ${fmt(log.liters)} л")
             Text("Средний расход  ${fmt(log.average)} л/100 км")
+            Text("Остаток топлива  " + (remaining?.let { "≈ ${fmt(it)} л" } ?: "—"))
             Text("Запас хода  " + (rangeKm?.let { "≈ $it км" } ?: "—"))
+            if (log.km >= 1.0 && log.average != null) {
+                val deviation = (log.average!! / MazdaBL.combined - 1) * 100
+                Text(String.format(java.util.Locale.forLanguageTag("ru"), "К смешанному циклу 7,3 л/100 км  %+.1f %%", deviation))
+                Text("Сравнение с паспортным циклом зависит от маршрута, прогрева и пробок. По нему нельзя судить о неисправности.",style=MaterialTheme.typography.bodySmall)
+            }
             Text("Среднее после 100 м, запас хода после 1 км при известном уровне топлива. Пропуски исключены." +
                 (if(log.estimated) " Использована оценка по MAF." else ""),style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(value=tank,onValueChange={ s ->
                 if (s.isEmpty() || (s.length<=3 && (s.toIntOrNull() ?: 0) in 1..200)) edit(s)
-            },singleLine=true,label={Text("Объём бака, л")},modifier=Modifier.fillMaxWidth(),
-                keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+            },singleLine=true,label={Text("Бак, л (штатно 55)")},modifier=Modifier.fillMaxWidth(),
+                keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number)) 
+            if (tank.isBlank()) Text("Используется штатный объём 55 л")
             Row(Modifier.fillMaxWidth()) {
                 listOf("Скорость","Обороты","Расход").forEachIndexed { i,name ->
                     TextButton(onClick={metric=i},modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp)) {
@@ -2221,6 +2235,44 @@ private fun TripPanel(log: DriveLog, demo: Boolean, level: Double?, tank: String
             }
             Text("Данные с начала подключения или сброса. При остановке опроса график замирает.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick=reset) { Text("Сбросить поездку") }
+        }
+    }
+}
+
+@Composable
+private fun VehicleProfileCard(tank: String, resetTank: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val capacity = MazdaBL.capacity(tank)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Мой автомобиль",style=MaterialTheme.typography.titleLarge)
+            Text("Mazda 3 BL  ·  Седан 2010  ·  Передний привод")
+            Text("Z6  ·  1,6 л  ·  4-ступ. АКПП  ·  ${MazdaBL.tire}")
+            Text("Бак $capacity л" + if(capacity == MazdaBL.tankLiters) "  ·  штатный объём" else "  ·  задан вручную")
+            if (capacity != MazdaBL.tankLiters) TextButton(onClick=resetTank) { Text("Вернуть штатные 55 л") }
+            TextButton(onClick={ expanded = !expanded }) { Text(if(expanded) "Свернуть" else "Характеристики и расчёты") }
+            if (expanded) {
+                Text("Двигатель MZR Z6",style=MaterialTheme.typography.titleMedium)
+                Text("${MazdaBL.displacement} см³  ·  4 цилиндра  ·  16 клапанов  ·  DOHC S-VT")
+                Text("105 л.с. (77 кВт) при 6000 об/мин\n145 Н·м при 4000 об/мин")
+                Text("Диаметр цилиндра 78 мм  ·  Ход 83,6 мм\nСтепень сжатия 10:1  ·  Бензин АИ-95")
+                Text("Паспортный расход, л/100 км\nГород 9,8  ·  Трасса 5,8  ·  Смешанный 7,3")
+                HorizontalDivider()
+                Text("АКПП FN4A-EL", style=MaterialTheme.typography.titleMedium)
+                Text("Главная пара 4,416  ·  Задний ход 2,648\nATF M-V  ·  Полный объём около 7 л. Объём частичной замены отличается.")
+                Text("Шины ${MazdaBL.tire}  ·  Диаметр 631,9 мм")
+                Text(String.format(java.util.Locale.forLanguageTag("ru"), "Окружность ≈ %.3f м  ·  %.0f об/км", MazdaBL.circumference,1000/MazdaBL.circumference))
+                Text("Обороты при 40 км/ч по передаточным числам", style=MaterialTheme.typography.titleSmall)
+                MazdaBL.forward.forEachIndexed { index, ratio ->
+                    Text(String.format(java.util.Locale.forLanguageTag("ru"), "D%d   × %.3f     ≈ %.0f об/мин",index+1,ratio,MazdaBL.shaftRpm(40.0,ratio)))
+                }
+                Text("Расчёт без проскальзывания гидротрансформатора и деформации шин. Фактическая передача по этим цифрам не определяется.",style=MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("Кузов и ходовая часть",style=MaterialTheme.typography.titleMedium)
+                Text("4580 × 1755 × 1470 мм  ·  База 2640 мм\nКолея 1535 / 1520 мм  ·  Клиренс 155 мм\nБагажник 430 л  ·  5 мест")
+                Text("Для комплектации Touring масса 1195 кг, допустимая полная 1770 кг. Оснащение конкретного автомобиля может отличаться.",style=MaterialTheme.typography.bodySmall)
+                Text("Справочные данные Mazda3 BL 1.6 AT 2009–2011 (каталог Дром, руководство Mazda Z6 / FN4A-EL). Размер шин указан владельцем.",style=MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
