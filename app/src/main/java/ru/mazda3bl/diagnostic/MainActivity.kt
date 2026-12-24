@@ -366,11 +366,30 @@ private fun DiagnosticScreen(
                 }
             }
             item {
-                TabRow(selectedTabIndex = selectedTab) {
-                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Приборная панель") })
-                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Диагностика") })
-                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Ошибки") })
-                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Блоки авто") })
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    edgePadding = 8.dp
+                ) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Приборы", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text("Диагностика", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                    )
+                    Tab(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        text = { Text("Ошибки", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                    )
+                    Tab(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                    )
                 }
             }
             if (selectedTab == 0) {
