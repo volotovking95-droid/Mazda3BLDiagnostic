@@ -202,7 +202,11 @@ private fun DiagnosticScreen(
             val t = readPid("05")
             coolant = if (t.isNotEmpty()) { coreResponses++; "${t[0] - 40} °C" } else "--"
             // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
-            if (pollCycle % 4 == 0) currentGear = decodeActualGearRatio(readPid("A4"))?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
+            if (pollCycle % 4 == 0) {
+                val gearBytes = readPid("A4")
+                val gearStatus = decodeActualGearStatus(gearBytes)
+                currentGear = gearStatus?.let { "код $it" } ?: decodeActualGearRatio(gearBytes)?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
+            }
 
             pollCycle = (pollCycle + 1) % 40
             val values = readings.toMutableMap()
@@ -509,9 +513,9 @@ private fun DiagnosticScreen(
                     if (!demoMode) {
                         Text(
                             if (currentGear == null)
-                                "АКПП: коэффициент передачи по PID A4 пока недоступен. Номер передачи не подменяется расчётом."
+                                "АКПП: PID A4 недоступен. Номер передачи не подменяется расчётом."
                             else
-                                "АКПП: фактическое передаточное отношение по PID A4 — $currentGear. Это не номер передачи.",
+                                "АКПП: PID A4 — $currentGear. Код статуса требует проверки на Mazda.",
                             color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.bodySmall
                         )
