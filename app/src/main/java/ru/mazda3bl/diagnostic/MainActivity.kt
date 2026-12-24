@@ -115,6 +115,7 @@ private fun DiagnosticScreen(
     var fuelLevel by remember { mutableStateOf<Double?>(null) }
     var odometer by remember { mutableStateOf<Double?>(null) }
     var readings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var sampleStats by remember { mutableStateOf<Map<String, SampleStats>>(emptyMap()) }
     var pidSupport by remember { mutableStateOf("Не проверено") }
     var supportedPids by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var ecuResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -232,6 +233,10 @@ private fun DiagnosticScreen(
 
             pollCycle = (pollCycle + 1) % 40
             val values = readings.toMutableMap()
+            val fresh = mutableMapOf<String, Double>()
+            rpm.toDoubleOrNull()?.let { fresh["rpm"] = it }
+            speed.toDoubleOrNull()?.let { fresh["speed"] = it }
+            coolant.removeSuffix(" °C").toDoubleOrNull()?.let { fresh["coolant"] = it }
             values.remove("rpm")
             values.remove("coolant")
             rpm.toDoubleOrNull()?.let { values["rpm"] = it }
@@ -239,7 +244,7 @@ private fun DiagnosticScreen(
 
             suspend fun add(pid: String, key: String, convert: (List<Int>) -> Double?) {
                 values.remove(key)
-                convert(readPid(pid))?.let { values[key] = it }
+                convert(readPid(pid))?.let { values[key] = it; fresh[key] = it }
             }
             when (pollCycle % 8) {
                 1 -> add("04", "load") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
@@ -259,7 +264,7 @@ private fun DiagnosticScreen(
                 val v = command("ATRV").replace("V", "").trim().toDoubleOrNull()
                 voltage = v?.toString() ?: "--"
                 values.remove("adapterVoltage")
-                v?.let { values["adapterVoltage"] = it }
+                v?.let { values["adapterVoltage"] = it; fresh["adapterVoltage"] = it }
                 add("42", "ecuVoltage") { b -> if (b.size >= 2) (b[0] * 256 + b[1]) / 1000.0 else null }
             }
             if (pollCycle % 40 == 0) {
@@ -270,6 +275,9 @@ private fun DiagnosticScreen(
                 } else null
             }
             readings = values
+            sampleStats = sampleStats.toMutableMap().apply {
+                fresh.forEach { (key, value) -> recordSample(get(key), value)?.let { put(key, it) } }
+            }
             pollDurationMs = android.os.SystemClock.elapsedRealtime() - cycleStartedAt
             if (coreResponses > 0) {
                 lastSuccessfulPollAt = System.currentTimeMillis()
@@ -711,6 +719,13 @@ private fun DiagnosticScreen(
             }
             item {
                 Text("Параметры двигателя", style = MaterialTheme.typography.titleLarge)
+                Text("Статистика фактических выборок (с момента запуска или сброса)")
+                TextButton(onClick = { sampleStats = emptyMap() }) { Text("Сбросить статистику параметров") }
+                val names = mapOf("rpm" to "Обороты, об/мин", "speed" to "Скорость, км/ч", "coolant" to "ОЖ, °C", "load" to "Нагрузка, %", "iat" to "Воздух, °C", "maf" to "ДМРВ, г/с", "throttle" to "Дроссель, %", "map" to "MAP, кПа", "stft" to "STFT, %", "ltft" to "LTFT, %", "timing" to "УОЗ, °", "adapterVoltage" to "ELM, В", "ecuVoltage" to "ЭБУ, В")
+                sampleStats.forEach { (key, stats) ->
+                    Text(names[key] ?: key, style = MaterialTheme.typography.labelLarge)
+                    Text(String.format(java.util.Locale.US, "Мин %.2f | Сред %.2f | Макс %.2f | N=%d", stats.min, stats.mean, stats.max, stats.count), style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Данные появятся после подключения и ответа ЭБУ.", color = MaterialTheme.colorScheme.secondary)
             }
             item {
