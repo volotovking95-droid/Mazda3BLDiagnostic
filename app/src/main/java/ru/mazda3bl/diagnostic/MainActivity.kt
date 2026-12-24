@@ -673,6 +673,7 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
     }
 }
 
+// Dashboard redesign build trigger: 0.4.9
 @Composable
 private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
