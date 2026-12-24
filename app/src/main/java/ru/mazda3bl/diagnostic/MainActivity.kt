@@ -652,6 +652,40 @@ private fun DiagnosticScreen(
         }
     }
 
+    var fullDashboard by remember { mutableStateOf(false) }
+    val activity = context as? android.app.Activity
+    DisposableEffect(fullDashboard, activity) {
+        val window = activity?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (fullDashboard) {
+            controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (fullDashboard) controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    androidx.activity.compose.BackHandler(enabled = fullDashboard) { fullDashboard = false }
+    if (fullDashboard) {
+        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF080B10)).padding(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { fullDashboard = false }) { Text("Выйти") }
+                TextButton(onClick = { dashboardBrightness = if (dashboardBrightness > 0.6f) 0.45f else 1f }) { Text("День / ночь") }
+            }
+            val demo = demoMode && !connected
+            val actualRpm = if (demo) when(demoScenario) { 3 -> null; 1 -> 1300.0; else -> demoRpm } else rpm.toDoubleOrNull()
+            val actualSpeed = if (demo) when(demoScenario) { 3 -> null; 1 -> 0.0; else -> demoSpeed } else speed.toDoubleOrNull()
+            MazdaIntegratedCluster(
+                rpm = actualRpm, speed = actualSpeed,
+                coolant = if (demo) when(demoScenario) { 1 -> -10.0; 2 -> 115.0; 3 -> null; else -> 90.0 } else coolant.removeSuffix(" °C").toDoubleOrNull(),
+                fuelLevel = if (demo) 68.0 else fuelLevel, odometer = if (demo) 184250.0 else odometer,
+                gear = if (demo) when(demoScenario) { 3 -> null; 1 -> "P"; else -> "D" } else currentGear,
+                brightness = dashboardBrightness,
+                consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["maf"], actualRpm, actualSpeed),
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            )
+            Text(if (demo) "ДЕМО • не данные автомобиля" else if (connected) "OBD" else "OFFLINE", color = androidx.compose.ui.graphics.Color.White)
+        }
+        return
+    }
     Surface(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp),
@@ -704,6 +738,7 @@ private fun DiagnosticScreen(
                             }
                         }
                     }
+                    OutlinedButton(onClick = { fullDashboard = true }, modifier = Modifier.fillMaxWidth()) { Text("Полноэкранная приборная панель") }
                     DashboardScreen(
                         connected = connected,
                         demoMode = demoMode,
@@ -720,7 +755,8 @@ private fun DiagnosticScreen(
                         fuelRate = if (demoMode && !connected) (if (demoScenario == 3) null else if (demoScenario == 1) 1.5 else 0.8 + demoSpeed * 0.065) else if (connected) readings["fuelRate"] else null,
                         maf = if (connected) readings["maf"] else null,
                         brightness = dashboardBrightness,
-                        onBrightnessChange = { dashboardBrightness = it }
+                        onBrightnessChange = { dashboardBrightness = it },
+                        demoFault = if (demoMode && !connected) demoScenario else 0
                     )
                     if (demoMode && !connected && demoScenario in 5..6) {
                         Text(if (demoScenario == 5) "ДЕМО: CHECK ENGINE • P0300" else "ДЕМО: АКПП • P0700", color = MaterialTheme.colorScheme.error)
@@ -1130,7 +1166,7 @@ private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
     rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
     load: Double?, throttle: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
-    fuelRate: Double?, maf: Double?,
+    fuelRate: Double?, maf: Double?, demoFault: Int,
     brightness: Float, onBrightnessChange: (Float) -> Unit
 ) {
     val silver = androidx.compose.ui.graphics.Color(0xFFE7EBEF)
@@ -1162,6 +1198,14 @@ private fun DashboardScreen(
                     }
                 }
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Text("CHECK", color = if (demoFault == 5) androidx.compose.ui.graphics.Color(0xFFFFB74D) else muted, fontSize = 12.sp)
+                    Text("АКПП", color = if (demoFault == 6) red else muted, fontSize = 12.sp)
+                    Text("ABS ?", color = muted, fontSize = 12.sp)
+                    Text("МАСЛО ?", color = muted, fontSize = 12.sp)
+                    Text("АКБ", color = if (voltage != null && voltage < 12.0) red else muted, fontSize = 12.sp)
+                }
+                Text("Серый — состояние лампы не подтверждено; АКБ — предупреждение по напряжению", color = muted, fontSize = 10.sp)
                 val consumption = instantFuelDisplay(fuelRate, maf, rpm, speed)
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
