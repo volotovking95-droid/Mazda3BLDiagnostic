@@ -114,6 +114,7 @@ private fun DiagnosticScreen(
     var ecuResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var discoveryStatus by remember { mutableStateOf("Поиск ещё не запускался") }
     var discovering by remember { mutableStateOf(false) }
+    var addressedResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var storedDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var permanentDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -334,6 +335,52 @@ private fun DiagnosticScreen(
         }
     }
 
+    suspend fun scanStandardCanAddresses() {
+        if (!connected || discovering || connecting) return
+        discovering = true
+        addressedResponses = emptyList()
+        val wasPolling = liveJob?.isActive == true
+        liveJob?.cancel()
+        liveJob?.join()
+        liveJob = null
+        try {
+            val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
+            if (protocol !in setOf("6", "8")) {
+                discoveryStatus = "Адресный опрос доступен только для 11-битного CAN; протокол $protocol"
+                return
+            }
+            check(command("ATH1").contains("OK", true))
+            for (id in 0x7E0..0x7E7) {
+                val address = id.toString(16).uppercase()
+                discoveryStatus = "Адресный запрос $address…"
+                check(command("ATSH$address").contains("OK", true))
+                val raw = command("0100")
+                val expected = (id + 8).toString(16).uppercase()
+                val confirmed = raw.lineSequence().any { line ->
+                    val compact = line.uppercase().replace(Regex("\\s+"), "")
+                    compact.startsWith(expected) && compact.drop(3).contains("4100")
+                }
+                addressedResponses = addressedResponses + (address to if (confirmed) "Ответ $expected подтверждён" else "Ответ не подтверждён")
+            }
+            discoveryStatus = "Адресный опрос стандартных OBD CAN завершён"
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { discoveryStatus = "Ошибка адресного опроса: ${e.message}" }
+        finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                try {
+                    check(command("ATSH7DF").contains("OK", true))
+                    check(command("ATH0").contains("OK", true))
+                } catch (_: Exception) {
+                    connected = false
+                    try { socket?.close() } catch (_: Exception) {}
+                    socket = null
+                }
+            }
+            discovering = false
+            if (wasPolling && connected) liveJob = scope.launch { while (isActive && connected) { pollOnce(); delay(20) } }
+        }
+    }
+
     suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
         return decodeDtcResponse(command(service), positiveResponse)
     }
@@ -522,7 +569,7 @@ private fun DiagnosticScreen(
                     }
                 }
             } else if (selectedTab == 3) {
-                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering, onDiscover = { scope.launch { discoverObdResponders() } }) }
+                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
             } else if (selectedTab == 1) {
             item {
                 Card {
@@ -729,7 +776,7 @@ private fun DiagnosticScreen(
 }
 
 @Composable
-private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: String, pidSupport: String, ecuResponses: List<Pair<String, String>>, discoveryStatus: String, discovering: Boolean, onDiscover: () -> Unit) {
+private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: String, pidSupport: String, ecuResponses: List<Pair<String, String>>, discoveryStatus: String, discovering: Boolean, onDiscover: () -> Unit, pcmResponding: Boolean, addressedResponses: List<Pair<String, String>>, onAddressScan: () -> Unit) {
     val modules = listOf(
         Triple("PCM / ECM", "Блок управления двигателем", true),
         Triple("TCM", "Блок управления АКПП", false),
@@ -774,6 +821,14 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
                 }
             }
         }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Text("Адресный опрос OBD CAN 7E0–7E7")
+                Button(onClick = onAddressScan, enabled = adapterConnected && !discovering) { Text("Проверить адреса") }
+                addressedResponses.forEach { (id, result) -> Text("$id: $result") }
+                Text("Только чтение стандартных PID; не является полным сканированием Mazda.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         Text("Предварительный список систем Mazda 3 BL", style = MaterialTheme.typography.titleLarge)
         modules.forEach { (code, description, engine) ->
             Card {
@@ -788,12 +843,13 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
                     }
                     val state = when {
                         !adapterConnected -> "ОТКЛЮЧЁН"
-                        engine -> "OBD СВЯЗЬ ЕСТЬ"
+                        engine && pcmResponding -> "OBD ОТВЕТ ЕСТЬ"
+                        engine -> "НЕТ ДАННЫХ"
                         else -> "НЕ ОПРОШЕН"
                     }
                     val tint = when {
                         !adapterConnected -> MaterialTheme.colorScheme.error
-                        engine -> androidx.compose.ui.graphics.Color(0xFF45D483)
+                        engine && pcmResponding -> androidx.compose.ui.graphics.Color(0xFF45D483)
                         else -> androidx.compose.ui.graphics.Color(0xFFFFB74D)
                     }
                     Text(state, color = tint, style = MaterialTheme.typography.labelSmall)
