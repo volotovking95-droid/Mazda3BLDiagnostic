@@ -359,7 +359,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.4.9", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.0", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -381,12 +381,12 @@ private fun DiagnosticScreen(
                         onToggleDemo = { demoMode = !demoMode },
                         rpm = if (demoMode && !connected) demoRpm else rpm.toDoubleOrNull(),
                         speed = if (demoMode && !connected) demoSpeed else speed.toDoubleOrNull(),
-                        coolant = coolant.removeSuffix(" °C").toDoubleOrNull(),
-                        voltage = voltage.removeSuffix("V").trim().toDoubleOrNull(),
-                        load = readings["load"],
-                        throttle = readings["throttle"],
-                        fuelLevel = fuelLevel,
-                        odometer = odometer,
+                        coolant = if (demoMode && !connected) 90.0 else coolant.removeSuffix(" °C").toDoubleOrNull(),
+                        voltage = if (demoMode && !connected) 14.2 else voltage.removeSuffix("V").trim().toDoubleOrNull(),
+                        load = if (demoMode && !connected) 23.0 else readings["load"],
+                        throttle = if (demoMode && !connected) 8.5 else readings["throttle"],
+                        fuelLevel = if (demoMode && !connected) 68.0 else fuelLevel,
+                        odometer = if (demoMode && !connected) 184250.0 else odometer,
                         brightness = dashboardBrightness,
                         onBrightnessChange = { dashboardBrightness = it }
                     )
@@ -708,7 +708,7 @@ private fun DashboardScreen(
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
                     odometer = odometer, brightness = brightness,
-                    modifier = Modifier.fillMaxWidth().height(320.dp)
+                    modifier = Modifier.fillMaxWidth().height(390.dp)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     OemMiniValue(
@@ -855,12 +855,12 @@ private fun MazdaIntegratedCluster(
         drawRoundRect(brush=androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF303943),androidx.compose.ui.graphics.Color(0xFF11171E),androidx.compose.ui.graphics.Color(0xFF05070A))),size=size,cornerRadius=androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()))
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA4AE).copy(alpha=0.45f),size=size,cornerRadius=androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),style=Stroke(1.dp.toPx()))
 
-        val mainY=h*0.39f
-        val mainR=minOf(h*0.315f,w*0.205f)
-        gauge(w*0.245f,mainY,mainR,rpmProgress,true)
-        gauge(w*0.755f,mainY,mainR,speedProgress,false)
-        label("x1000 об/мин",w*0.245f,h*0.725f,mainR*0.105f,android.graphics.Color.LTGRAY)
-        label("км/ч",w*0.755f,h*0.725f,mainR*0.12f,android.graphics.Color.LTGRAY)
+        val mainY=h*0.365f
+        val mainR=minOf(h*0.315f,w*0.235f)
+        gauge(w*0.255f,mainY,mainR,rpmProgress,true)
+        gauge(w*0.745f,mainY,mainR,speedProgress,false)
+        label("x1000 об/мин",w*0.255f,h*0.735f,mainR*0.115f,android.graphics.Color.LTGRAY,true)
+        label("км/ч",w*0.745f,h*0.735f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
         // Center information display: gear, Mazda mark, and ECU odometer.
         val boxL=w*0.405f; val boxR=w*0.595f; val boxT=h*0.235f; val boxB=h*0.565f
@@ -874,7 +874,7 @@ private fun MazdaIntegratedCluster(
 
         // Lower auxiliary dials, cold-to-hot and empty-to-full.
         val miniY=h*0.855f
-        val miniR=minOf(h*0.105f,w*0.067f)
+        val miniR=minOf(h*0.105f,w*0.075f)
         miniGauge(w*0.30f,miniY,miniR,coolantProgress,true)
         miniGauge(w*0.70f,miniY,miniR,fuelProgress,false)
         label("C",w*0.30f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
