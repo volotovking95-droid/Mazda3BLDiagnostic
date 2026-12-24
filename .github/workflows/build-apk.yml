@@ -38,7 +38,7 @@ jobs:
       # Cache a project-local key file; create it after restore on first run.
       - name: Restore stable debug signing key
         if: env.HAS_RELEASE_KEY != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: signing/mazda3bl-debug.keystore
           key: mazda3bl-debug-keystore-v2
@@ -78,6 +78,12 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
+      - name: Save stable debug signing key
+        if: env.HAS_RELEASE_KEY != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: signing/mazda3bl-debug.keystore
+          key: mazda3bl-debug-keystore-v2
       - name: Upload signed release APK
         if: env.HAS_RELEASE_KEY == 'true'
         uses: actions/upload-artifact@v4
