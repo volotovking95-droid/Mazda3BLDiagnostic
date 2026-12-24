@@ -115,6 +115,41 @@ private fun DiagnosticScreen(
         catch (e: Exception) { /* statistics remain available */ }
     }
     var sessionError by remember { mutableStateOf("") }
+    var exportSource by remember { mutableStateOf<java.io.File?>(null) }
+    var exportMessage by remember { mutableStateOf("") }
+    var deleteCandidate by remember { mutableStateOf<java.io.File?>(null) }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val source = exportSource
+        if (uri != null && source != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri) ?: throw IOException("Не удалось открыть файл")
+                        output.use { out -> source.inputStream().use { input -> input.copyTo(out) } }
+                    }
+                    exportMessage = "CSV сохранён"
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { sessionError = "Ошибка экспорта: ${e.message}" }
+                finally { exportSource = null }
+            }
+        } else exportSource = null
+    }
+    deleteCandidate?.let { file ->
+        AlertDialog(onDismissRequest = { deleteCandidate = null }, title = { Text("Удалить сессию?") }, text = { Text("Запись будет удалена без возможности восстановления.") }, confirmButton = {
+            TextButton(onClick = {
+                if (file != activeSession && file != exportSource) {
+                    if (file.delete()) {
+                        if (viewedSession == file) { viewedSession = null; viewedStats = emptyMap(); comparisonSession = null }
+                        if (comparisonSession == file) comparisonSession = null
+                        sessionFiles = sessionStore.list()
+                    } else sessionError = "Не удалось удалить запись"
+                }
+                deleteCandidate = null
+            }) { Text("Удалить") }
+        }, dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Отмена") } })
+    }
     suspend fun saveSessionSample(demo: Boolean, values: Map<String, Double>) {
         val file = activeSession ?: return
         if (sessionPaused || file.name.startsWith("demo_") != demo) return
@@ -674,6 +709,7 @@ private fun DiagnosticScreen(
                     Text("Сессии диагностики", style = MaterialTheme.typography.titleLarge)
                     Text(activeSession?.let { if (sessionPaused) "Запись на паузе" else "Запись: ${if (it.name.startsWith("demo_")) "ДЕМО" else "OBD"}" } ?: "Запись остановлена")
                     if (sessionError.isNotBlank()) Text(sessionError, color = MaterialTheme.colorScheme.error)
+                    if (exportMessage.isNotBlank()) Text(exportMessage)
                     Button(enabled = activeSession == null && (connected || demoMode), onClick = {
                         try { activeSession = sessionStore.start(demoMode && !connected); sessionPaused = false; sessionError = ""; sessionFiles = sessionStore.list() }
                         catch (e: Exception) { sessionError = e.message ?: "Не удалось создать сессию" }
@@ -707,6 +743,10 @@ private fun DiagnosticScreen(
                         Text(if (file.name.startsWith("demo_")) "Демонстрационная сессия" else "Диагностическая сессия")
                         Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.name.split("_").getOrNull(1)?.toLongOrNull() ?: file.lastModified())))
                         Text("Размер: ${file.length() / 1024} КБ", style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            TextButton(enabled = file != activeSession && exportSource == null, onClick = { exportSource = file; exportMessage = ""; exportLauncher.launch(file.name) }) { Text("Экспорт CSV") }
+                            TextButton(enabled = file != activeSession && file != exportSource, onClick = { deleteCandidate = file }) { Text("Удалить") }
+                        }
                         TextButton(enabled = file != activeSession, onClick = {
                             scope.launch {
                                 try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) }; viewedStats = result; chartParameter = result.keys.firstOrNull(); comparisonSession = null; viewedSession = file }
