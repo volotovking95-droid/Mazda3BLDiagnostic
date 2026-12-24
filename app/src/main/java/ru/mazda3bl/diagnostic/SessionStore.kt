@@ -12,6 +12,16 @@ internal class SessionStore(private val directory: File) {
         file.writeText("timestamp_ms,parameter,value\n")
         return file
     }
+    fun summarize(file: File): Map<String, SampleStats> {
+        val stats = mutableMapOf<String, SampleStats>()
+        file.useLines { lines -> lines.drop(1).forEach { line ->
+            val fields = line.split(',')
+            if (fields.size == 3 && fields[0].toLongOrNull() != null) {
+                recordSample(stats[fields[1]], fields[2].toDoubleOrNull())?.let { stats[fields[1]] = it }
+            }
+        } }
+        return stats
+    }
     fun append(file: File, timestamp: Long, values: Map<String, Double>) {
         val rows = values.filter { (key, value) -> key.matches(Regex("[A-Za-z0-9_]+")) && value.isFinite() }
         if (rows.isNotEmpty()) file.appendText(rows.entries.joinToString("") { (key, value) -> "$timestamp,$key,$value\n" })
