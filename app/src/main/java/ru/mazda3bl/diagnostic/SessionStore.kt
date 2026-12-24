@@ -12,6 +12,19 @@ internal class SessionStore(private val directory: File) {
         file.writeText("timestamp_ms,parameter,value\n")
         return file
     }
+    fun series(file: File, parameter: String, limit: Int = 600): List<Pair<Long, Double>> {
+        require(limit >= 2)
+        fun parse(line: String): Pair<Long, Double>? {
+            val f = line.split(',')
+            if (f.size != 3 || f[1] != parameter) return null
+            val time = f[0].toLongOrNull() ?: return null
+            val value = f[2].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            return time to value
+        }
+        val count = file.useLines { it.drop(1).count { line -> parse(line) != null } }
+        val stride = maxOf(1, kotlin.math.ceil((count - 1).toDouble() / (limit - 1)).toInt())
+        return file.useLines { lines -> lines.drop(1).mapNotNull { parse(it) }.filterIndexed { index, _ -> index % stride == 0 || index == count - 1 }.toList() }
+    }
     fun summarize(file: File): Map<String, SampleStats> {
         val stats = mutableMapOf<String, SampleStats>()
         file.useLines { lines -> lines.drop(1).forEach { line ->
