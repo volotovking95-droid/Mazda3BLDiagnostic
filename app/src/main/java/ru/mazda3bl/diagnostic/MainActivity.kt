@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -372,6 +373,16 @@ private fun DiagnosticScreen(
                 6 -> add("06", "stft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
                 7 -> add("07", "ltft") { b -> b.firstOrNull()?.let { (it - 128) * 100.0 / 128.0 } }
                 0 -> add("0E", "timing") { b -> b.firstOrNull()?.let { it / 2.0 - 64.0 } }
+            }
+            when (pollCycle % 16) {
+                1 -> add("5C", "oilTemp") { b -> b.firstOrNull()?.let { (it-40).toDouble() } }
+                3 -> add("0A", "fuelPressure") { b -> b.firstOrNull()?.let { it*3.0 } }
+                5 -> add("49", "acceleratorD") { b -> b.firstOrNull()?.let { it*100.0/255.0 } }
+                7 -> add("1F", "engineRuntime") { b -> if(b.size>=2) (b[0]*256+b[1]).toDouble() else null }
+                9 -> add("31", "distanceSinceClear") { b -> if(b.size>=2) (b[0]*256+b[1]).toDouble() else null }
+                11 -> add("2E", "evapPurge") { b -> b.firstOrNull()?.let { it*100.0/255.0 } }
+                13 -> add("33", "barometricPressure") { b -> b.firstOrNull()?.toDouble() }
+                15 -> add("46", "ambientTemp") { b -> b.firstOrNull()?.let { (it-40).toDouble() } }
             }
             if (pollCycle % 2 == 0) {
                 add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
@@ -1034,6 +1045,16 @@ private fun DiagnosticScreen(
                 Text("Расширенные параметры и оценка", style = MaterialTheme.typography.titleLarge)
                 Text("Справочные диапазоны предварительные. Для точной заводской оценки нужны условия измерения и проверка спецификаций Mazda.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
             }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Дополнительные параметры OBD-II", style = MaterialTheme.typography.titleMedium)
+                        listOf(Triple("oilTemp","Температура масла","°C"),Triple("fuelPressure","Давление топлива (PID 0A)","кПа"),Triple("acceleratorD","Педаль акселератора D","%"),Triple("engineRuntime","Время работы двигателя","с"),Triple("distanceSinceClear","Пробег после сброса ошибок","км"),Triple("evapPurge","Продувка EVAP","%"),Triple("barometricPressure","Атмосферное давление","кПа"),Triple("ambientTemp","Наружная температура","°C")).forEach { (key,title,unit) ->
+                            Text(title + ": " + (readings[key]?.let { String.format(java.util.Locale.US,"%.1f %s",it,unit) } ?: "Нет данных"))
+                        }
+                    }
+                }
+            }
             items(referenceParameters) { parameter ->
                 val value = readings[parameter.key]
                 val warmIdle = connected && (rpm.toDoubleOrNull()?.let { it in 550.0..1000.0 } == true) && speed.toDoubleOrNull() == 0.0 && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
@@ -1243,7 +1264,7 @@ private fun WarningGlyph(kind: String, caption: String, ink: androidx.compose.ui
                 "engine" -> { rect(.22f,.30f,.58f,.48f); line(.32f,.18f,.65f,.18f); line(.48f,.18f,.48f,.30f); line(.12f,.40f,.12f,.68f); line(.12f,.54f,.22f,.54f); line(.80f,.40f,.92f,.40f); line(.92f,.40f,.92f,.68f); line(.92f,.68f,.80f,.68f) }
                 "battery" -> { rect(.12f,.27f,.76f,.55f); line(.25f,.18f,.35f,.18f); line(.65f,.18f,.75f,.18f); line(.24f,.53f,.40f,.53f); line(.60f,.53f,.76f,.53f); line(.68f,.44f,.68f,.62f) }
                 "oil" -> { rect(.20f,.40f,.44f,.36f); line(.20f,.42f,.08f,.30f); line(.64f,.40f,.91f,.24f); line(.91f,.24f,.64f,.66f); line(.32f,.28f,.52f,.28f); drawCircle(ink,w*.045f,Offset(w*.91f,h*.65f)) }
-                else -> { drawCircle(ink,h*.35f,Offset(w*.5f,h*.5f),style=Stroke(sw)); if(kind=="gear") { line(.5f,.28f,.5f,.54f); drawCircle(ink,w*.035f,Offset(w*.5f,h*.67f)) } else { line(.12f,.27f,.07f,.5f); line(.07f,.5f,.12f,.73f); line(.88f,.27f,.93f,.5f); line(.93f,.5f,.88f,.73f) } }
+                else -> { drawCircle(ink,h*.35f,Offset(w*.5f,h*.5f),style=Stroke(sw)); if(kind=="gear") { line(.5f,.28f,.5f,.54f); drawCircle(ink,w*.035f,Offset(w*.5f,h*.67f)) } else { line(.12f,.27f,.07f,.5f); line(.07f,.5f,.12f,.73f); line(.88f,.27f,.93f,.5f); line(.93f,.5f,.88f,.73f); drawContext.canvas.nativeCanvas.drawText("ABS",w*.5f,h*.58f,android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color=ink.toArgb(); textAlign=android.graphics.Paint.Align.CENTER; textSize=h*.22f; typeface=android.graphics.Typeface.DEFAULT_BOLD }) } }
             }
         }
         Text(caption,color=ink,fontSize=10.sp)
@@ -1294,7 +1315,7 @@ private fun DashboardScreen(
                     WarningGlyph("oil", "МАСЛО ?", muted)
                     WarningGlyph("battery", "АКБ", if(voltage != null && voltage < warningVoltage) red else muted)
                 }
-                Text("Серый — лампа не активна или статус неизвестен; ? — нет данных. АКБ — порог напряжения.", color = muted, fontSize = 10.sp)
+                Text("? — нет данных. АКБ — порог напряжения.", color = muted, fontSize = 10.sp)
                 val consumption = instantFuelDisplay(fuelRate, maf, rpm, speed)
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
@@ -1498,7 +1519,7 @@ private fun MazdaIntegratedCluster(
 
         val wide = w > h*1.35f
         val mainY=if(wide) h*0.40f else h*0.285f
-        val mainR=minOf(h*(if(wide) 0.32f else 0.300f),w*0.185f)
+        val mainR=minOf(h*(if(wide) 0.32f else 0.300f),w*0.163f)
         // The two large dials sit in the same recessed fascia, with a narrow center information window.
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
             topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
