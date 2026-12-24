@@ -36,6 +36,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.UUID
 
@@ -84,6 +86,9 @@ private fun DiagnosticScreen(
     requestPermission: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    // ELM327 is a single-command/response channel: serialize all requests so
+    // polling and manual diagnostics cannot consume each other's responses.
+    val commandMutex = remember { Mutex() }
     var devices by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
     var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
     var expanded by remember { mutableStateOf(false) }
@@ -104,6 +109,7 @@ private fun DiagnosticScreen(
     var discovering by remember { mutableStateOf(false) }
     var storedDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var permanentDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var dtcMessage by remember { mutableStateOf("Ошибки ещё не считаны.") }
     var showClearDtcDialog by remember { mutableStateOf(false) }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
@@ -133,33 +139,35 @@ private fun DiagnosticScreen(
         }
     }
 
-    suspend fun command(cmd: String): String = withContext(Dispatchers.IO) {
-        val s = socket ?: throw IOException("Нет Bluetooth-соединения")
-        val out = s.outputStream
-        val input = s.inputStream
-        out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
-        out.flush()
-        val buffer = ByteArray(1024)
-        val result = StringBuilder()
-        val deadline = System.currentTimeMillis() + 2500
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                val available = input.available()
-                if (available > 0) {
-                    val count = input.read(buffer, 0, minOf(buffer.size, available))
-                    if (count > 0) {
-                        val part = String(buffer, 0, count, Charsets.US_ASCII)
-                        result.append(part)
-                        if (part.contains(">") || result.contains(">")) break
+    suspend fun command(cmd: String): String = commandMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val s = socket ?: throw IOException("Нет Bluetooth-соединения")
+            val out = s.outputStream
+            val input = s.inputStream
+            out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
+            out.flush()
+            val buffer = ByteArray(1024)
+            val result = StringBuilder()
+            val deadline = System.currentTimeMillis() + 2500
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    val available = input.available()
+                    if (available > 0) {
+                        val count = input.read(buffer, 0, minOf(buffer.size, available))
+                        if (count > 0) {
+                            val part = String(buffer, 0, count, Charsets.US_ASCII)
+                            result.append(part)
+                            if (part.contains(">") || result.contains(">")) break
+                        }
+                    } else {
+                        delay(15)
                     }
-                } else {
-                    delay(15)
+                } catch (_: IOException) {
+                    break
                 }
-            } catch (_: IOException) {
-                break
             }
+            result.toString().replace(">", "").trim()
         }
-        result.toString().replace(">", "").trim()
     }
 
     suspend fun readPid(pid: String): List<Int> {
@@ -277,6 +285,19 @@ private fun DiagnosticScreen(
 
     suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
         return decodeDtcResponse(command(service), positiveResponse)
+    }
+
+    suspend fun clearStoredAndPendingDtcs(): String {
+        val response = command("04")
+        val positive = response.lineSequence().any { line ->
+            Regex("(?:^|[^0-9A-F])44(?:$|[^0-9A-F])", RegexOption.IGNORE_CASE).containsMatchIn(line)
+        }
+        if (positive) {
+            storedDtcs = emptyList()
+            pendingDtcs = emptyList()
+            return "ЭБУ подтвердил очистку сохранённых и ожидающих кодов. Постоянные коды (Mode 0A) не удаляются этой командой."
+        }
+        return "Подтверждение очистки от ЭБУ не получено. Список кодов сохранён; ответ: ${response.ifBlank { "нет ответа" }}"
     }
 
 
@@ -461,10 +482,11 @@ private fun DiagnosticScreen(
                             Button(onClick = {
                                 scope.launch {
                                     try {
-                                        dtcMessage = "Читаю сохранённые и ожидающие ошибки…"
+                                        dtcMessage = "Читаю сохранённые, ожидающие и постоянные ошибки…"
                                         storedDtcs = readDtcService("03", "43")
                                         pendingDtcs = readDtcService("07", "47")
-                                        dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty()) "Ответ ЭБУ: ошибок не обнаружено или режим не поддерживается." else "Чтение завершено."
+                                        permanentDtcs = readDtcService("0A", "4A")
+                                        dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
                                     } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" }
                                 }
                             }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Прочитать") }
@@ -477,6 +499,10 @@ private fun DiagnosticScreen(
                         if (pendingDtcs.isNotEmpty()) {
                             Text("Ожидающие ошибки", style = MaterialTheme.typography.labelLarge)
                             pendingDtcs.forEach { Text(it) }
+                        }
+                        if (permanentDtcs.isNotEmpty()) {
+                            Text("Постоянные ошибки (Mode 0A)", style = MaterialTheme.typography.labelLarge)
+                            permanentDtcs.forEach { Text(it) }
                         }
                     }
                 }
@@ -492,9 +518,7 @@ private fun DiagnosticScreen(
                                 showClearDtcDialog = false
                                 scope.launch {
                                     try {
-                                        val response = command("04")
-                                        storedDtcs = emptyList(); pendingDtcs = emptyList()
-                                        dtcMessage = "Команда сброса отправлена. Ответ ЭБУ: ${response.ifBlank { "нет ответа" }}. Повтори чтение для проверки."
+                                        dtcMessage = clearStoredAndPendingDtcs()
                                     } catch (e: Exception) { dtcMessage = "Не удалось выполнить сброс: ${e.message}" }
                                 }
                             }) { Text("Подтвердить сброс") }
@@ -579,7 +603,7 @@ private fun DiagnosticScreen(
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Текущие коды ЭБУ", style = MaterialTheme.typography.titleMedium)
                             Text(dtcMessage, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
-                            val allCodes = (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" }).distinctBy { it.first }
+                            val allCodes = (storedDtcs.map { it to "Сохранённая" } + pendingDtcs.map { it to "Ожидающая" } + permanentDtcs.map { it to "Постоянная" }).distinctBy { it.first }
                             if (allCodes.isEmpty()) Text("Коды пока не считаны. Нажми «Прочитать» во вкладке «Диагностика».")
                             else allCodes.forEach { (code, state) ->
                                 val info = dtcInfo(code)
