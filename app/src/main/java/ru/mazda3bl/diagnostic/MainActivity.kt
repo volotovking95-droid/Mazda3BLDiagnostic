@@ -359,7 +359,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.5.3", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.4", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -876,7 +876,7 @@ private fun MazdaIntegratedCluster(
             cornerRadius = cavity, style = Stroke(1.dp.toPx()))
 
         val mainY=h*0.365f
-        val mainR=minOf(h*0.315f,w*0.235f)
+        val mainR=minOf(h*0.300f,w*0.205f)
         // The two large dials sit in the same recessed fascia, with a narrow center information window.
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
             topLeft=Offset(w*0.455f,h*0.205f), size=androidx.compose.ui.geometry.Size(w*0.09f,h*0.39f),
@@ -887,7 +887,7 @@ private fun MazdaIntegratedCluster(
         label("км/ч",w*0.745f,h*0.735f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
         // Center display remains a live readout, not part of a static background.
-        val boxL=w*0.405f; val boxR=w*0.595f; val boxT=h*0.235f; val boxB=h*0.565f
+        val boxL=w*0.445f; val boxR=w*0.555f; val boxT=h*0.235f; val boxB=h*0.565f
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA7B4).copy(alpha=0.78f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
         label("MAZDA",w*0.5f,h*0.305f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
