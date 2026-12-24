@@ -31,6 +31,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      # Keep the Android debug certificate stable between CI runs so updates
+      # install over the previous debug build instead of requiring an uninstall.
+      - name: Restore stable debug signing key
+        if: env.HAS_RELEASE_KEY != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: mazda3bl-debug-keystore-v1
       - name: Run unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Prepare release signing key
