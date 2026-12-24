@@ -72,7 +72,7 @@ class OBDResponseParserTest {
 
     @Test
     fun decodesPermanentTroubleCodes() {
-        assertEquals(listOf("P0420"), decodeDtcResponse("4A 01 42 00 00", "4A"))
+        assertEquals(listOf("P0420"), decodeDtcResponse("4A 04 20 00 00", "4A"))
     }
 
     @Test
