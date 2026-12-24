@@ -721,7 +721,16 @@ private fun DashboardScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    OemMiniValue("ОЖ", coolant?.let { "${it.toInt()}°C" } ?: "—")
+                    OemMiniValue(
+                        "ОЖ",
+                        coolant?.let { "${it.toInt()}°C" } ?: "—",
+                        valueColor = when {
+                            coolant == null -> androidx.compose.ui.graphics.Color(0xFFE5E9ED)
+                            coolant < 70.0 -> androidx.compose.ui.graphics.Color(0xFF42A5F5)
+                            coolant >= 105.0 -> androidx.compose.ui.graphics.Color(0xFFFF414A)
+                            else -> androidx.compose.ui.graphics.Color(0xFFE5E9ED)
+                        }
+                    )
                     OemMiniValue("НАПРЯЖЕНИЕ", voltage?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "—")
                     OemMiniValue("НАГРУЗКА", load?.let { "${it.toInt()}%" } ?: "—")
                     OemMiniValue("ДРОССЕЛЬ", throttle?.let { "${it.toInt()}%" } ?: "—")
@@ -889,8 +898,9 @@ private fun MazdaIntegratedCluster(
                     cx + cos(angle).toFloat() * outerR,
                     cy + sin(angle).toFloat() * outerR
                 )
+                val zoneColor = androidx.compose.ui.graphics.Color(0xFFFF414A)
                 drawLine(
-                    color = if (brightZone) whiteGlow else silver.copy(alpha = if (major) 0.98f else 0.70f),
+                    color = if (brightZone) zoneColor else silver.copy(alpha = if (major) 0.98f else 0.70f),
                     start = p1,
                     end = p2,
                     strokeWidth = if (major) 1.9.dp.toPx() else 0.85.dp.toPx(),
@@ -904,17 +914,17 @@ private fun MazdaIntegratedCluster(
                     val ty = cy + sin(angle).toFloat() * labelRadius + radius * 0.035f
                     drawLabel(
                         number, tx, ty, radius * 0.125f,
-                        if (brightZone) android.graphics.Color.rgb(248, 250, 255)
+                        if (brightZone) android.graphics.Color.rgb(255, 75, 82)
                         else android.graphics.Color.rgb(238, 241, 244),
                         true
                     )
                 }
             }
 
-            // Bright white high-rpm band on the tachometer.
+            // Red high-rpm band on the tachometer; the rest of the illumination stays white.
             if (tachometer) {
                 drawArc(
-                    color = whiteGlow.copy(alpha = 0.82f),
+                    color = androidx.compose.ui.graphics.Color(0xFFFF414A).copy(alpha = 0.90f),
                     startAngle = 135f + 270f * 0.825f,
                     sweepAngle = 270f * 0.175f,
                     useCenter = false,
@@ -1019,10 +1029,14 @@ private fun OemMazdaGauge(label: String, value: Double?, maximum: Double, majorD
 }
 
 @Composable
-private fun OemMiniValue(title: String, value: String) {
+private fun OemMiniValue(
+    title: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFFE5E9ED)
+) {
     Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, color = androidx.compose.ui.graphics.Color(0xFF89939E), style = MaterialTheme.typography.labelSmall)
-        Text(value, color = androidx.compose.ui.graphics.Color(0xFFE5E9ED), style = MaterialTheme.typography.bodySmall)
+        Text(value, color = valueColor, style = MaterialTheme.typography.bodySmall)
     }
 }
 
