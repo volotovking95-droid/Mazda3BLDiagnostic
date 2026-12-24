@@ -77,6 +77,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+// PID 01 A4: support flag in byte 0; gear enum is the low nibble of byte 1.
+// 0 = neutral; 1..8 = reported forward gear. Reverse is not guessed from ambiguous values.
+private fun decodeActualGear(bytes: List<Int>): String? {
+    if (bytes.size < 2 || (bytes[0] and 0x80) == 0) return null
+    val gear = bytes[1] and 0x0F
+    return when (gear) {
+        0 -> "N"
+        in 1..8 -> gear.toString()
+        else -> null
+    }
+}
+
 @Composable
 private fun DiagnosticScreen(
     adapter: BluetoothAdapter?,
@@ -98,6 +110,7 @@ private fun DiagnosticScreen(
     var connecting by remember { mutableStateOf(false) }
     var rpm by remember { mutableStateOf("--") }
     var speed by remember { mutableStateOf("--") }
+    var currentGear by remember { mutableStateOf<String?>(null) }
     var coolant by remember { mutableStateOf("--") }
     var voltage by remember { mutableStateOf("--") }
     var fuelLevel by remember { mutableStateOf<Double?>(null) }
@@ -187,6 +200,8 @@ private fun DiagnosticScreen(
             if (s.isNotEmpty()) { speed = s[0].toString(); coreResponses++ }
             val t = readPid("05")
             if (t.isNotEmpty()) { coolant = "${t[0] - 40} °C"; coreResponses++ }
+            // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
+            if (pollCycle % 4 == 0) currentGear = decodeActualGear(readPid("A4"))
 
             pollCycle = (pollCycle + 1) % 40
             val values = readings.toMutableMap()
@@ -421,6 +436,7 @@ private fun DiagnosticScreen(
                         speed = if (demoMode && !connected) demoSpeed else speed.toDoubleOrNull(),
                         coolant = if (demoMode && !connected) 90.0 else coolant.removeSuffix(" °C").toDoubleOrNull(),
                         voltage = if (demoMode && !connected) 14.2 else voltage.removeSuffix("V").trim().toDoubleOrNull(),
+                        gear = if (demoMode && !connected) "D" else currentGear,
                         load = if (demoMode && !connected) 23.0 else readings["load"],
                         throttle = if (demoMode && !connected) 8.5 else readings["throttle"],
                         fuelLevel = if (demoMode && !connected) 68.0 else fuelLevel,
@@ -719,7 +735,7 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
 private fun DashboardScreen(
     connected: Boolean, demoMode: Boolean, onToggleDemo: () -> Unit,
     rpm: Double?, speed: Double?, coolant: Double?, voltage: Double?,
-    load: Double?, throttle: Double?, fuelLevel: Double?, odometer: Double?,
+    load: Double?, throttle: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
     brightness: Float, onBrightnessChange: (Float) -> Unit
 ) {
     val silver = androidx.compose.ui.graphics.Color(0xFFE7EBEF)
@@ -748,7 +764,7 @@ private fun DashboardScreen(
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(silver.copy(alpha = 0.22f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
                 MazdaIntegratedCluster(
                     rpm = rpm, speed = speed, coolant = coolant, fuelLevel = fuelLevel,
-                    odometer = odometer, brightness = brightness,
+                    odometer = odometer, gear = gear, brightness = brightness,
                     modifier = Modifier.fillMaxWidth().height(390.dp)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -805,12 +821,12 @@ private fun DashboardScreen(
 
 @Composable
 private fun MazdaIntegratedCluster(
-    rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?,
+    rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
     brightness: Float, modifier: Modifier = Modifier
 ) {
-    // Keep the large needles responsive to live OBD polling without visible stepping.
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(180), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(240), label = "speed-needle").value
+    // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1.0f, stiffness = 170f), label = "rpm-needle").value
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1.0f, stiffness = 125f), label = "speed-needle").value
     val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge").value
     val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge").value
 
@@ -943,7 +959,7 @@ private fun MazdaIntegratedCluster(
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA7B4).copy(alpha=0.78f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
         label("MAZDA",w*0.5f,h*0.305f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
-        label("P",w*0.5f,h*0.405f,mainR*0.28f,android.graphics.Color.rgb(255,255,255),true)
+        label(gear ?: "—",w*0.5f,h*0.405f,mainR*0.28f,android.graphics.Color.rgb(255,255,255),true)
         label("ОДОМЕТР",w*0.5f,h*0.485f,mainR*0.085f,android.graphics.Color.rgb(137,147,158),true)
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
         label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
