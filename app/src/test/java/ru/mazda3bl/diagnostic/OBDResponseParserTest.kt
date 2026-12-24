@@ -49,10 +49,10 @@ class OBDResponseParserTest {
     }
 
     @Test
-    fun dtcParserReadsOnlyFirstRespondingEcuFrame() {
+    fun dtcParserMergesRespondingEcuFrames() {
         assertEquals(
-            listOf("P0133"),
-            decodeDtcResponse("7E8 03 43 01 33\r\n7E9 03 43 01 34", "43")
+            listOf("P0133", "P0134"),
+            decodeDtcResponse("7E8 04 43 01 01 33\r\n7E9 04 43 01 01 34", "43")
         )
     }
 
@@ -84,8 +84,8 @@ class OBDResponseParserTest {
     }
 
     @Test
-    fun ignoresIncompleteTrailingDtcBytes() {
-        assertEquals(listOf("P0133"), decodeDtcResponse("43 01 33 FF", "43"))
+    fun rejectsAmbiguousIncompleteDtcPayload() {
+        assertTrue(decodeDtcResponse("43 02 01 33", "43").isEmpty())
     }
 
     @Test
