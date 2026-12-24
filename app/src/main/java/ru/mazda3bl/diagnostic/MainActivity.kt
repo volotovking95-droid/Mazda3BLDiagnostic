@@ -304,7 +304,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.4.2", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.4.4", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
