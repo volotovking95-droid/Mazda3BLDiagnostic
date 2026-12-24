@@ -104,6 +104,7 @@ private fun DiagnosticScreen(
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { comparisonSession = null }
     }
+    var viewedDuration by remember { mutableStateOf<Long?>(null) }
     var chartParameter by remember { mutableStateOf<String?>(null) }
     var chartPoints by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
     LaunchedEffect(viewedSession, chartParameter) {
@@ -118,6 +119,20 @@ private fun DiagnosticScreen(
     var exportSource by remember { mutableStateOf<java.io.File?>(null) }
     var exportMessage by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<java.io.File?>(null) }
+    val sessionPrefs = remember { context.getSharedPreferences("session_names", android.content.Context.MODE_PRIVATE) }
+    var sessionNames by remember { mutableStateOf(sessionPrefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()) }
+    var renameCandidate by remember { mutableStateOf<java.io.File?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    renameCandidate?.let { file ->
+        AlertDialog(onDismissRequest = { renameCandidate = null }, title = { Text("Название сессии") }, text = {
+            OutlinedTextField(value = renameText, onValueChange = { renameText = it.take(80) }, singleLine = true, label = { Text("Название") })
+        }, confirmButton = { TextButton(enabled = renameText.isNotBlank(), onClick = {
+            val name = renameText.trim()
+            sessionPrefs.edit().putString(file.name, name).apply()
+            sessionNames = sessionNames + (file.name to name)
+            renameCandidate = null
+        }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = { renameCandidate = null }) { Text("Отмена") } })
+    }
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
@@ -141,6 +156,8 @@ private fun DiagnosticScreen(
             TextButton(onClick = {
                 if (file != activeSession && file != exportSource) {
                     if (file.delete()) {
+                        sessionPrefs.edit().remove(file.name).apply()
+                        sessionNames = sessionNames - file.name
                         if (viewedSession == file) { viewedSession = null; viewedStats = emptyMap(); comparisonSession = null }
                         if (comparisonSession == file) comparisonSession = null
                         sessionFiles = sessionStore.list()
@@ -740,7 +757,9 @@ private fun DiagnosticScreen(
                 }
                 items(sessionFiles, key = { it.name }) { file ->
                     Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text(if (file.name.startsWith("demo_")) "Демонстрационная сессия" else "Диагностическая сессия")
+                        Text(sessionNames[file.name] ?: if (file.name.startsWith("demo_")) "Демонстрационная сессия" else "Диагностическая сессия")
+                        Text(if (file.name.startsWith("demo_")) "Источник: ДЕМО" else "Источник: OBD", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { renameText = sessionNames[file.name] ?: ""; renameCandidate = file }) { Text("Переименовать") }
                         Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.name.split("_").getOrNull(1)?.toLongOrNull() ?: file.lastModified())))
                         Text("Размер: ${file.length() / 1024} КБ", style = MaterialTheme.typography.bodySmall)
                         Row {
@@ -749,13 +768,14 @@ private fun DiagnosticScreen(
                         }
                         TextButton(enabled = file != activeSession, onClick = {
                             scope.launch {
-                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) }; viewedStats = result; chartParameter = result.keys.firstOrNull(); comparisonSession = null; viewedSession = file }
+                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) to sessionStore.duration(file) }; viewedStats = result.first; viewedDuration = result.second; chartParameter = result.first.keys.firstOrNull(); comparisonSession = null; viewedSession = file }
                                 catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { sessionError = e.message ?: "Ошибка чтения" }
                             }
                         }) { Text("Просмотреть статистику") }
                         TextButton(enabled = viewedSession != null && viewedSession != file && file != activeSession && viewedSession?.name?.startsWith("demo_") == file.name.startsWith("demo_"), onClick = { comparisonSession = file }) { Text("Сравнить с открытой сессией") }
                         if (viewedSession == file) {
+                            viewedDuration?.let { Text("Интервал измерений: ${it / 60000} мин ${(it / 1000) % 60} с") }
                             if (viewedStats.isEmpty()) Text("Нет измерений")
                             Text("Выберите параметр графика")
                             viewedStats.keys.forEach { key -> TextButton(onClick = { chartParameter = key }) { Text((if (chartParameter == key) "● " else "○ ") + key) } }
