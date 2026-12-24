@@ -98,6 +98,9 @@ private fun DiagnosticScreen(
     var log by remember { mutableStateOf("Готов к подключению. Выбери ранее сопряжённый ELM327.") }
     var connected by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
+    var reconnectEnabled by remember { mutableStateOf(false) }
+    var reconnectJob by remember { mutableStateOf<Job?>(null) }
+    var exchangeLog by remember { mutableStateOf<List<String>>(emptyList()) }
     var rpm by remember { mutableStateOf("--") }
     var speed by remember { mutableStateOf("--") }
     var currentGear by remember { mutableStateOf<String?>(null) }
@@ -145,7 +148,7 @@ private fun DiagnosticScreen(
     }
 
     suspend fun command(cmd: String): String = commandMutex.withLock {
-        withContext(Dispatchers.IO) {
+        val response = withContext(Dispatchers.IO) {
             val s = socket ?: throw IOException("Нет Bluetooth-соединения")
             val out = s.outputStream
             val input = s.inputStream
@@ -174,6 +177,8 @@ private fun DiagnosticScreen(
             if (!result.contains(">")) throw IOException("ELM327: нет завершённого ответа")
             result.toString().replace(">", "").trim()
         }
+        exchangeLog = (exchangeLog + "$cmd → ${response.take(240)}").takeLast(40)
+        response
     }
 
     suspend fun readPid(pid: String): List<Int> {
@@ -259,6 +264,11 @@ private fun DiagnosticScreen(
             currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
             consecutiveFailures++
             status = "Ошибка обмена с ЭБУ"
+            if (consecutiveFailures >= 3) {
+                connected = false
+                try { socket?.close() } catch (_: Exception) {}
+                socket = null
+            }
             pollDurationMs = System.currentTimeMillis() - cycleStartedAt
             failedPolls++
             lastPollError = e.message ?: "Неизвестная ошибка"
@@ -337,7 +347,8 @@ private fun DiagnosticScreen(
     fun connect() {
         if (!hasPermission()) { requestPermission(); return }
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
-        if (connecting) return
+        if (connecting || connected) return
+        reconnectEnabled = true
         demoMode = false
         connecting = true
         scope.launch {
@@ -392,6 +403,9 @@ private fun DiagnosticScreen(
     }
 
     fun disconnect() {
+        reconnectEnabled = false
+        reconnectJob?.cancel()
+        reconnectJob = null
         liveJob?.cancel()
         liveJob = null
         try { socket?.close() } catch (_: Exception) {}
@@ -404,7 +418,13 @@ private fun DiagnosticScreen(
         log = "Соединение закрыто."
     }
 
-    DisposableEffect(Unit) { onDispose { liveJob?.cancel(); try { socket?.close() } catch (_: Exception) {} } }
+    LaunchedEffect(reconnectEnabled, connected, connecting) {
+        if (reconnectEnabled && !connected && !connecting) {
+            delay(5000)
+            if (reconnectEnabled && !connected && !connecting) connect()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { liveJob?.cancel(); reconnectJob?.cancel(); try { socket?.close() } catch (_: Exception) {} } }
 
     LaunchedEffect(demoMode, connected) {
         if (demoMode && !connected) {
@@ -526,6 +546,7 @@ private fun DiagnosticScreen(
                         Text("Длительность цикла: ${if (pollDurationMs > 0) "$pollDurationMs мс" else "—"}")
                         Text("Последний ответ: ${if (lastSuccessfulPollAt > 0) java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(lastSuccessfulPollAt)) else "нет данных"}")
                         Text("Успешные / ошибочные циклы: $successfulPolls / $failedPolls")
+                        Text("Автоподключение: ${if (reconnectEnabled) "включено" else "выключено"}")
                         Text("Качество связи: $lastPollError", color = if (lastPollError == "Связь стабильна") androidx.compose.ui.graphics.Color(0xFF45D483) else MaterialTheme.colorScheme.secondary)
                         Text("Частота определяется временем ответа адаптера и ЭБУ; искусственное ускорение запросов может вызвать потери ответов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                     }
@@ -633,8 +654,11 @@ private fun DiagnosticScreen(
             item {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Поддержка PID 01–20", style = MaterialTheme.typography.titleMedium)
+                        Text("Поддерживаемые PID", style = MaterialTheme.typography.titleMedium)
                         Text(pidSupport)
+                        HorizontalDivider()
+                        Text("Журнал ELM327 (последние 40 ответов)", style = MaterialTheme.typography.titleMedium)
+                        exchangeLog.takeLast(40).forEach { Text(it, fontSize = 11.sp) }
                     }
                 }
             }
@@ -867,8 +891,8 @@ private fun MazdaIntegratedCluster(
     brightness: Float, modifier: Modifier = Modifier
 ) {
     // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 82f), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 72f), label = "speed-needle").value
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 65f), label = "rpm-needle").value
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 60f), label = "speed-needle").value
     val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge").value
     val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge").value
 
