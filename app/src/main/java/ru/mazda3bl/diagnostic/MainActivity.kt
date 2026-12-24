@@ -99,6 +99,9 @@ private fun DiagnosticScreen(
     var odometer by remember { mutableStateOf<Double?>(null) }
     var readings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var pidSupport by remember { mutableStateOf("Не проверено") }
+    var ecuResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var discoveryStatus by remember { mutableStateOf("Поиск ещё не запускался") }
+    var discovering by remember { mutableStateOf(false) }
     var storedDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var dtcMessage by remember { mutableStateOf("Ошибки ещё не считаны.") }
@@ -172,6 +175,46 @@ private fun DiagnosticScreen(
     suspend fun readPid(pid: String): List<Int> {
         val response = command("01$pid")
         return decodeHexResponse(response, "41", pid)
+    }
+
+    suspend fun discoverObdResponders() {
+        if (!connected || discovering) return
+        discovering = true
+        discoveryStatus = "Опрос функционального OBD-II запроса 0100…"
+        val wasPolling = liveJob?.isActive == true
+        liveJob?.cancel()
+        liveJob = null
+        try {
+            command("ATH1")
+            val raw = command("0100")
+            command("ATH0")
+            val compact = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
+            val found = linkedSetOf<String>()
+            Regex("7E[89A-F][0-9A-F](?:[0-9A-F]{2})?4100").findAll(compact)
+                .forEach { match -> found.add(match.value.substring(0, 3)) }
+            ecuResponses = if (found.isNotEmpty()) found.map { it to "Ответ на OBD-II 0100" }
+                else if (compact.contains("4100")) listOf("ECU без CAN ID" to "Ответ 41 00 получен; источник не определён")
+                else emptyList()
+            discoveryStatus = when {
+                found.isNotEmpty() -> "Найдено ответивших адресов: ${found.size}. Это только ECU, ответившие на стандартный запрос 0100."
+                compact.contains("4100") -> "ЭБУ ответил, но ELM327 не передал CAN ID. Нельзя определить число блоков."
+                else -> "Ответ на 0100 не обнаружен. Это не доказывает отсутствие других блоков."
+            }
+            pidSupport = raw.ifBlank { pidSupport }
+        } catch (e: Exception) {
+            try { command("ATH0") } catch (_: Exception) {}
+            discoveryStatus = "Ошибка поиска: ${e.message ?: "нет данных"}"
+        } finally {
+            discovering = false
+            if (wasPolling && connected) {
+                liveJob = scope.launch {
+                    while (isActive && connected) {
+                        pollOnce()
+                        if (isActive && connected && failedPolls > successfulPolls + 2) delay(300)
+                    }
+                }
+            }
+        }
     }
 
     suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
@@ -358,7 +401,7 @@ private fun DiagnosticScreen(
                     )
                 }
             } else if (selectedTab == 3) {
-                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport) }
+                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering, onDiscover = { scope.launch { discoverObdResponders() } }) }
             } else if (selectedTab == 1) {
             item {
                 Card {
@@ -558,7 +601,7 @@ private fun DiagnosticScreen(
 }
 
 @Composable
-private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: String, pidSupport: String) {
+private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: String, pidSupport: String, ecuResponses: List<Pair<String, String>>, discoveryStatus: String, discovering: Boolean, onDiscover: () -> Unit) {
     val modules = listOf(
         Triple("PCM / ECM", "Блок управления двигателем", true),
         Triple("TCM", "Блок управления АКПП", false),
@@ -584,7 +627,26 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
                 Text("Важно: подключение адаптера не означает, что все блоки автомобиля опрошены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
         }
-        Text("Электронные блоки автомобиля", style = MaterialTheme.typography.titleLarge)
+        Text("Обнаружение отвечающих ЭБУ", style = MaterialTheme.typography.titleLarge)
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(discoveryStatus, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = onDiscover, enabled = adapterConnected && !discovering, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (discovering) "Идёт поиск…" else "Найти отвечающие ЭБУ")
+                }
+                if (ecuResponses.isEmpty()) {
+                    Text("Пока нет подтверждённых ответивших адресов.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    ecuResponses.forEach { (address, description) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(address, style = MaterialTheme.typography.titleSmall)
+                            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        Text("Предварительный список систем Mazda 3 BL", style = MaterialTheme.typography.titleLarge)
         modules.forEach { (code, description, engine) ->
             Card {
                 Row(
@@ -612,7 +674,7 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
         }
         Card {
             Text(
-                "Текущий стандартный ELM327/OBD-II подтверждает связь только с диагностикой силового агрегата. Для достоверного статуса TCM, ABS/DSC, SRS, BCM и остальных модулей потребуется адресный опрос Mazda-specific CAN/протоколом и совместимый адаптер. До такого опроса они отмечены «НЕ ОПРОШЕН», а не ошибочно «ОТКЛЮЧЁН».",
+                "Кнопка поиска выполняет только стандартный OBD-II запрос 0100 с отображением CAN-заголовков. Найденный адрес означает лишь ответ на этот запрос; он не доказывает назначение блока. TCM, ABS/DSC, SRS, BCM и остальные системы требуют отдельного подтверждённого адресного протокола Mazda. «Не опрошен» не означает «неисправен» или «отключён».",
                 Modifier.padding(14.dp),
                 style = MaterialTheme.typography.bodySmall
             )
