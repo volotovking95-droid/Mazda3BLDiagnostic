@@ -1,4 +1,4 @@
-name: Build Mazda 3 BL Diagnostic APK # dashboard 0.5.4
+name: Build Mazda 3 BL Diagnostic APK # dashboard 0.5.5
 # Build includes the white-illuminated facelift instrument cluster
 
 on:
