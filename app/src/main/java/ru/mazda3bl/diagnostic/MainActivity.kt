@@ -239,7 +239,16 @@ private fun DiagnosticScreen(
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) }
+    val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) } 
+    var retryAllowed by remember { mutableStateOf(settings.getBoolean("retryAllowed",true)) }
+    var retries by remember { mutableIntStateOf(0) }
+    var tank by remember { mutableStateOf(settings.getString("tankLiters","") ?: "") }
+    var drive by remember { mutableStateOf(DriveLog()) }
+    var simulator by remember { mutableStateOf(DriveLog()) }
+    var demoSelector by remember { mutableStateOf("D") }
+    var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+    var rateTime by remember { mutableLongStateOf(-10000L) }
+    var mafTime by remember { mutableLongStateOf(-10000L) }
     var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.35f,1f)) }
     var warningTemp by remember { mutableFloatStateOf(settings.getFloat("warningTemp",110f).coerceIn(100f,120f)) }
     var warningVoltage by remember { mutableFloatStateOf(settings.getFloat("warningVoltage",12f).coerceIn(11f,13f)) }
@@ -426,6 +435,12 @@ private fun DiagnosticScreen(
                 } else null
             }
             if (coreResponses == 0 && consecutiveFailures >= 2) { values.clear(); fresh.clear(); mil = null }
+            val sampleMs = android.os.SystemClock.elapsedRealtime()
+            if ("fuelRate" in fresh) rateTime = sampleMs
+            if ("maf" in fresh) mafTime = sampleMs
+            drive = drive.sample(sampleMs, fresh["speed"], fresh["rpm"],
+                values["fuelRate"]?.takeIf { sampleMs-rateTime <= 5000 },
+                values["maf"]?.takeIf { sampleMs-mafTime <= 5000 })
             readings = values
             saveSessionSample(false, fresh)
             sampleStats = sampleStats.toMutableMap().apply {
@@ -433,6 +448,7 @@ private fun DiagnosticScreen(
             }
             pollDurationMs = android.os.SystemClock.elapsedRealtime() - cycleStartedAt
             if (coreResponses > 0) {
+                retries = 0
                 lastSuccessfulPollAt = System.currentTimeMillis()
                 successfulPolls++
                 consecutiveFailures = 0
@@ -509,10 +525,11 @@ private fun DiagnosticScreen(
         }
     }
 
-    suspend fun scanStandardCanAddresses() {
+    suspend fun scanStandardCanAddresses(extended: Boolean = false) {
         if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         addressedResponses = emptyList()
+        if (extended) moduleResults = emptyMap()
 
         var headerChanged = false
         try {
@@ -524,7 +541,15 @@ private fun DiagnosticScreen(
             }
             headerChanged = true
             check(command("ATH1").contains("OK", true))
-            for (id in 0x7E0..0x7E7) {
+            if (extended) {
+                for ((name, id) in moduleTargets) {
+                    val address = id.toString(16).uppercase()
+                    discoveryStatus = "Чтение числа DTC • $name ($address)"
+                    check(command("ATSH$address").contains("OK", true))
+                    val result = moduleCount(command("1901FF"), id)
+                    moduleResults = moduleResults + (name to result)
+                }
+            } else for (id in 0x7E0..0x7E7) {
                 val address = id.toString(16).uppercase()
                 discoveryStatus = "Адресный запрос $address…"
                 check(command("ATSH$address").contains("OK", true))
@@ -536,7 +561,7 @@ private fun DiagnosticScreen(
                 }
                 addressedResponses = addressedResponses + (address to if (confirmed) "Ответ $expected подтверждён" else "Ответ не подтверждён")
             }
-            discoveryStatus = "Адресный опрос стандартных OBD CAN завершён"
+            discoveryStatus = if (extended) "Опрос UDS завершён" else "Адресный опрос OBD завершён"
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { discoveryStatus = "Ошибка адресного опроса: ${e.message}" }
         finally {
@@ -590,11 +615,21 @@ private fun DiagnosticScreen(
     }
 
 
-    fun connect() {
+    fun connect(retry: Boolean = false) {
         if (!hasPermission()) { requestPermission(); return }
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
         if (connecting || connected) return
-        reconnectEnabled = true
+        if (!retry) {
+            retries = 0
+            drive = DriveLog()
+        } else drive = drive.copy(previous = null, history = emptyList())
+        moduleResults = emptyMap()
+        addressedResponses = emptyList()
+        ecuResponses = emptyList()
+        readings = emptyMap()
+        rateTime = -10000L
+        mafTime = -10000L
+        reconnectEnabled = retryAllowed
         demoMode = false
         connecting = true
         scope.launch {
@@ -671,7 +706,9 @@ private fun DiagnosticScreen(
     }
 
     fun disconnect() {
-        reconnectEnabled = false
+        reconnectEnabled = false 
+        moduleResults = emptyMap()
+        retries = 0
         reconnectJob?.cancel()
         reconnectJob = null
         liveJob?.cancel()
@@ -689,15 +726,19 @@ private fun DiagnosticScreen(
         log = "Соединение закрыто."
     }
 
-    LaunchedEffect(reconnectEnabled, connected, connecting) {
-        if (reconnectEnabled && !connected && !connecting) {
-            delay(5000)
-            if (reconnectEnabled && !connected && !connecting) connect()
+    LaunchedEffect(reconnectEnabled, connected, connecting, demoMode, retryAllowed) {
+        if (reconnectEnabled && retryAllowed && !connected && !connecting && !demoMode) {
+            delay(3000L shl retries.coerceAtMost(3))
+            if (reconnectEnabled && retryAllowed && !connected && !connecting && !demoMode) {
+                retries++
+                connect(retry = true)
+            }
         }
     }
     DisposableEffect(Unit) { onDispose { liveJob?.cancel(); reconnectJob?.cancel(); try { socket?.close() } catch (_: Exception) {} } }
 
-    LaunchedEffect(demoMode, connected, manualDemo) {
+    LaunchedEffect(demoMode, connected, manualDemo, demoScenario) {
+            simulator = DriveLog()
         if (demoMode && !connected) {
             var phase = 0
             while (demoMode && !connected) {
@@ -713,6 +754,7 @@ private fun DiagnosticScreen(
                         else -> mapOf("rpm" to demoRpm, "speed" to demoSpeed, "coolant" to if (demoScenario == 2) 115.0 else 90.0)
                     }
                     val extras = if(demoScenario == 3) emptyMap() else mapOf("fuelRate" to if(demoScenario == 1) 1.5 else 0.8+demoSpeed*0.065, "load" to 23.0, "throttle" to 8.5)
+                    simulator = simulator.sample(android.os.SystemClock.elapsedRealtime(), demoValues["speed"], demoValues["rpm"], extras["fuelRate"], null)
                     saveSessionSample(true, demoValues + extras + mapOf("adapterVoltage" to if (demoScenario == 4) 11.4 else 14.2, "fuelLevel" to demoFuel.toDouble(), "odometer" to 184250.0))
                 }
                 phase++
@@ -721,7 +763,12 @@ private fun DiagnosticScreen(
         }
     }
 
-    val demoActive = demoMode && !connected
+    val demoActive = demoMode && !connected 
+    val simulatedGear = when (demoScenario) {
+        3 -> null
+        1 -> "P"
+        else -> if (demoSelector == "D") demoDriveGear(demoSpeed) else demoSelector
+    }
     val alertTemp = if (demoActive) when(demoScenario) { 2 -> 115.0; 1 -> -10.0; 3 -> null; else -> 90.0 } else if (connected) coolant.removeSuffix(" °C").toDoubleOrNull() else null
     val alertVoltage = if (demoActive) if(demoScenario == 4) 11.4 else 14.2 else if(connected) voltage.removeSuffix("V").trim().toDoubleOrNull() else null
     val hotAlert = alertTemp?.let { it >= warningTemp } == true
@@ -761,7 +808,7 @@ private fun DiagnosticScreen(
                 rpm = actualRpm, speed = actualSpeed,
                 coolant = if (demo) when(demoScenario) { 1 -> -10.0; 2 -> 115.0; 3 -> null; else -> 90.0 } else coolant.removeSuffix(" °C").toDoubleOrNull(),
                 fuelLevel = if (demo) demoFuel.toDouble() else fuelLevel, odometer = if (demo) 184250.0 else odometer,
-                gear = if (demo) when(demoScenario) { 3 -> null; 1 -> "P"; else -> "D" } else currentGear,
+                gear = if (demo) simulatedGear else currentGear,
                 brightness = dashboardBrightness,
                 consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["maf"], actualRpm, actualSpeed),
                 modifier = Modifier.fillMaxWidth().weight(1f), demoSweep = demo
@@ -780,7 +827,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.8.3", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.9.0", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -826,6 +873,14 @@ private fun DiagnosticScreen(
                                     Text("Топливо: ${demoFuel.toInt()}%")
                                     Slider(value=demoFuel,onValueChange={demoFuel=it},valueRange=0f..100f)
                                     Text("Сценарии холодного запуска и потери PCM имеют приоритет над ручными значениями.")
+                                } 
+                                Text("Имитация селектора и передач")
+                                Row(Modifier.fillMaxWidth()) {
+                                    listOf("P","R","N","D","M").forEach { mode ->
+                                        TextButton(onClick = { demoSelector = mode }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+                                            Text(if (mode == demoSelector) "[$mode]" else mode)
+                                        }
+                                    }
                                 }
                                 listOf("Обычная поездка", "Холодный запуск", "Перегрев", "Потеря данных PCM", "Низкое напряжение", "Ошибка двигателя", "Ошибка АКПП").forEachIndexed { index, name ->
                                     TextButton(onClick = { demoScenario = index }) { Text((if (demoScenario == index) "● " else "○ ") + name) }
@@ -833,16 +888,19 @@ private fun DiagnosticScreen(
                             }
                         }
                     }
-                    OutlinedButton(onClick = { fullDashboard = true }, modifier = Modifier.fillMaxWidth()) { Text("Полноэкранная приборная панель") }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { fullDashboard = true }, modifier = Modifier.weight(1f)) { Text("На весь экран") }
+                        OutlinedButton(onClick = { landscapeDashboard = true; fullDashboard = true }, modifier = Modifier.weight(1f)) { Text("Альбомная") }
+                    }
                     DashboardScreen(
                         connected = connected,
                         demoMode = demoMode,
-                        onToggleDemo = { demoMode = !demoMode },
+                        onToggleDemo = { if (!connecting) { reconnectEnabled = false; demoMode = !demoMode } },
                         rpm = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> 1300.0; else -> demoRpm }) else rpm.toDoubleOrNull(),
                         speed = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> 0.0; else -> demoSpeed }) else speed.toDoubleOrNull(),
                         coolant = if (demoMode && !connected) (when (demoScenario) { 1 -> -10.0; 2 -> 115.0; 3 -> null; else -> 90.0 }) else coolant.removeSuffix(" °C").toDoubleOrNull(),
                         voltage = if (demoMode && !connected) (if (demoScenario == 4) 11.4 else 14.2) else voltage.removeSuffix("V").trim().toDoubleOrNull(),
-                        gear = if (demoMode && !connected) (when (demoScenario) { 3 -> null; 1 -> "P"; else -> "D" }) else currentGear,
+                        gear = if (demoActive) simulatedGear else currentGear,
                         load = if (demoMode && !connected) (if (demoScenario == 3) null else 23.0) else readings["load"],
                         throttle = if (demoMode && !connected) (if (demoScenario == 3) null else 8.5) else readings["throttle"],
                         fuelLevel = if (demoMode && !connected) demoFuel.toDouble() else fuelLevel,
@@ -878,6 +936,12 @@ private fun DiagnosticScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                } 
+                item {
+                    TripPanel(if (demoActive) simulator else drive, demoActive,
+                        if (demoActive && demoScenario != 3) demoFuel.toDouble() else if (connected) fuelLevel else null,
+                        tank, { tank = it; settings.edit().putString("tankLiters", it).apply() },
+                        { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
             } else if (selectedTab == 4) {
                 item {
@@ -951,7 +1015,7 @@ private fun DiagnosticScreen(
                     } }
                 }
             } else if (selectedTab == 3) {
-                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering || readingCodes || connecting, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
+                item { VehicleModulesScreen(results = moduleResults, onExtended = { scope.launch { scanStandardCanAddresses(true) } }, adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering || readingCodes || connecting, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
             } else if (selectedTab == 1) {
             item {
                 Card {
@@ -989,7 +1053,15 @@ private fun DiagnosticScreen(
                         Text("Длительность цикла: ${if (pollDurationMs > 0) "$pollDurationMs мс" else "—"}")
                         Text("Последний ответ: ${if (lastSuccessfulPollAt > 0) java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(lastSuccessfulPollAt)) else "нет данных"}")
                         Text("Успешные / ошибочные циклы: $successfulPolls / $failedPolls")
-                        Text("Автоподключение: ${if (reconnectEnabled) "включено" else "выключено"}")
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Switch(checked = retryAllowed, onCheckedChange = {
+                                retryAllowed = it
+                                settings.edit().putBoolean("retryAllowed", it).apply()
+                                reconnectEnabled = it && (connected || connecting)
+                            })
+                            Text("Переподключаться при обрыве")
+                        }
+                        if (reconnectEnabled && !connected && !connecting) Text("Повтор через ${3 shl retries.coerceAtMost(3)} с")
                         Text("Качество связи: $lastPollError", color = if (lastPollError == "Связь стабильна") androidx.compose.ui.graphics.Color(0xFF45D483) else MaterialTheme.colorScheme.secondary)
                         Text("Частота определяется временем ответа адаптера и ЭБУ; искусственное ускорение запросов может вызвать потери ответов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                     }
@@ -1208,7 +1280,7 @@ private fun DiagnosticScreen(
 }
 
 @Composable
-private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: String, pidSupport: String, ecuResponses: List<Pair<String, String>>, discoveryStatus: String, discovering: Boolean, onDiscover: () -> Unit, pcmResponding: Boolean, addressedResponses: List<Pair<String, String>>, onAddressScan: () -> Unit) {
+private fun VehicleModulesScreen(results: Map<String,String>, onExtended: () -> Unit, adapterConnected: Boolean, adapterStatus: String, pidSupport: String, ecuResponses: List<Pair<String, String>>, discoveryStatus: String, discovering: Boolean, onDiscover: () -> Unit, pcmResponding: Boolean, addressedResponses: List<Pair<String, String>>, onAddressScan: () -> Unit) {
     val modules = listOf(
         Triple("PCM / ECM", "Блок управления двигателем", true),
         Triple("TCM", "Блок управления АКПП", false),
@@ -1261,6 +1333,17 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
                 Text("Только чтение стандартных PID; не является полным сканированием Mazda.", style = MaterialTheme.typography.bodySmall)
             }
         }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Text("Число DTC по адресам Mazda • UDS",style=MaterialTheme.typography.titleMedium)
+                Text("Проверяйте на стоянке. Только чтение 19 01 FF. Назначение адресов предварительное. Блоки другой шины могут быть недоступны.",style=MaterialTheme.typography.bodySmall)
+                Button(onClick=onExtended,enabled=adapterConnected && !discovering) { Text("Проверить 6 адресов") }
+                moduleTargets.forEach { (name,id) ->
+                    Text("$name · ${id.toString(16).uppercase()}  ${if (adapterConnected) results[name] ?: "—" else "—"}")
+                }
+                Text("Счётчик включает разные статусы ошибок. Отказ или молчание не означает неисправность.",style=MaterialTheme.typography.bodySmall)
+            }
+        }
         Text("Предварительный список систем Mazda 3 BL", style = MaterialTheme.typography.titleLarge)
         modules.forEach { (code, description, engine) ->
             Card {
@@ -1275,6 +1358,7 @@ private fun VehicleModulesScreen(adapterConnected: Boolean, adapterStatus: Strin
                     }
                     val state = when {
                         !adapterConnected -> "ОТКЛЮЧЁН"
+                        code in results -> results.getValue(code).let { if (it.startsWith("DTC:")) it else "СМ. АДРЕС" }
                         engine && pcmResponding -> "OBD ОТВЕТ ЕСТЬ"
                         engine -> "НЕТ ДАННЫХ"
                         else -> "НЕ ОПРОШЕН"
@@ -1510,6 +1594,7 @@ private fun MazdaIntegratedCluster(
                     val lr = r * 0.852f
                     val ink = if (high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250)
                     val numberPaint = paint(ink, r * (if (tach) 0.200f else 0.170f), true)
+                    numberPaint.setShadowLayer(r*0.023f,0f,0f,if(high) 0x77FF3030 else 0x66D5E9FF)
                     val limit = r * 0.245f
                     val widthPx = numberPaint.measureText(n)
                     if (widthPx > limit) numberPaint.textScaleX = limit / widthPx
@@ -1585,12 +1670,12 @@ private fun MazdaIntegratedCluster(
         val right = w - left
         gauge(left, mainY, mainR, if(sweeping) sweep.value else rpmProgress, true, sweeping || rpm != null)
         gauge(right, mainY, mainR, if(sweeping) sweep.value else speedProgress, false, sweeping || speed != null)
-        label("x1000 об/мин", left, mainY+mainR*0.52f, mainR*0.115f, android.graphics.Color.LTGRAY, true)
-        label("км/ч", right, mainY+mainR*0.52f, mainR*0.13f, android.graphics.Color.LTGRAY, true)
+        label("×1000 об/мин", left, mainY+mainR*0.52f, mainR*0.132f, android.graphics.Color.LTGRAY, true)
+        label("км/ч", right, mainY+mainR*0.52f, mainR*0.158f, android.graphics.Color.LTGRAY, true)
 
         val boxWidth = layout.displayWidth
         val origin = Offset((w-boxWidth)/2, h*0.115f)
-        val panel = androidx.compose.ui.geometry.Size(boxWidth, h*0.366f)
+        val panel = androidx.compose.ui.geometry.Size(boxWidth, h*(if(layout.wide) 0.77f else 0.366f))
         val corner = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
         drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF18212B),Color(0xFF030609),Color(0xFF101820)),
             origin.y, origin.y+panel.height), origin, panel, corner)
@@ -1600,18 +1685,18 @@ private fun MazdaIntegratedCluster(
             val p = paint(ink, mainR*scale, true)
             val measured = p.measureText(value)
             if (measured > room) p.textSize *= room / measured
-            native.drawText(value, w*0.5f, h*y, p)
+            native.drawText(value, w*0.5f, h*(if(layout.wide) 0.17f+(y-0.155f)*1.48f else y), p)
         }
         val muted = android.graphics.Color.rgb(181,198,214)
         displayText(if (sweeping) "ТЕСТ" else "MAZDA", 0.185f, 0.165f, muted)
         displayText(gear ?: "—", 0.305f, 0.365f, android.graphics.Color.WHITE)
-        drawLine(dim.copy(alpha=0.46f), Offset(w/2-boxWidth*0.36f,h*0.338f),
-            Offset(w/2+boxWidth*0.36f,h*0.338f), 1f)
+        drawLine(dim.copy(alpha=0.46f), Offset(w/2-boxWidth*0.36f,h*(if(layout.wide) 0.441f else 0.338f)),
+            Offset(w/2+boxWidth*0.36f,h*(if(layout.wide) 0.441f else 0.338f)), 1f)
         displayText("ОДОМЕТР", 0.385f, 0.113f, muted)
         val odoText = odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)} ?: "— км"
         displayText(odoText, 0.448f, 0.157f, android.graphics.Color.WHITE)
-        displayText("МГНОВЕННЫЙ РАСХОД", 0.529f, 0.126f, muted, w*0.36f)
-        displayText(consumption, 0.586f, 0.236f, android.graphics.Color.WHITE, w*0.34f)
+        displayText(if(layout.wide) "РАСХОД" else "МГНОВЕННЫЙ РАСХОД", 0.529f, 0.126f, muted, if(layout.wide) boxWidth*0.88f else w*0.36f)
+        displayText(consumption, 0.586f, 0.236f, android.graphics.Color.WHITE, if(layout.wide) boxWidth*0.92f else w*0.34f)
         val miniY = layout.miniY
         val miniR = layout.miniR
         val tempX = layout.tempX
@@ -2013,4 +2098,53 @@ internal fun instantFuelDisplay(rate: Double?, maf: Double?, rpm: Double?, speed
     val prefix = if (direct == null && rpm > 0) "≈" else ""
     return if (speed >= 5.0) prefix + String.format(java.util.Locale.US, "%.1f л/100 км", hourly * 100.0 / speed)
     else prefix + String.format(java.util.Locale.US, "%.1f л/ч", hourly)
+}
+
+@Composable
+private fun TripPanel(log: DriveLog, demo: Boolean, level: Double?, tank: String, edit: (String)->Unit, reset: ()->Unit) {
+    var metric by remember { mutableIntStateOf(0) }
+    val series = log.history
+    val unit = listOf("км/ч","об/мин","л/ч")[metric]
+    fun value(p: DrivePoint): Double? = when(metric) { 0 -> p.speed; 1 -> p.rpm; else -> p.rate }
+    fun fmt(x: Double?) = x?.let { String.format(java.util.Locale.US,"%.2f",it) } ?: "—"
+    val rangeKm = log.range(level,tank.toIntOrNull() ?: 0)
+    Card {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(if (demo) "Поездка • ДЕМО" else "Поездка • OBD", style=MaterialTheme.typography.titleLarge)
+            Text("Учтено ${fmt(log.km)} км  •  ${fmt(log.liters)} л")
+            Text("Средний расход  ${fmt(log.average)} л/100 км")
+            Text("Запас хода  " + (rangeKm?.let { "≈ $it км" } ?: "—"))
+            Text("Среднее после 100 м, запас хода после 1 км при известном уровне топлива. Пропуски исключены." +
+                (if(log.estimated) " Использована оценка по MAF." else ""),style=MaterialTheme.typography.bodySmall)
+            OutlinedTextField(value=tank,onValueChange={ s ->
+                if (s.isEmpty() || (s.length<=3 && (s.toIntOrNull() ?: 0) in 1..200)) edit(s)
+            },singleLine=true,label={Text("Объём бака, л")},modifier=Modifier.fillMaxWidth(),
+                keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Скорость","Обороты","Расход").forEachIndexed { i,name ->
+                    TextButton(onClick={metric=i},modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp)) {
+                        Text(if(metric==i) "• $name" else name)
+                    }
+                }
+            }
+            val top = (series.mapNotNull { value(it) }.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+            Text("60 с   •   ${fmt(series.lastOrNull()?.let { value(it) })} $unit   •   шкала до ${fmt(top)}")
+            Canvas(Modifier.fillMaxWidth().height(116.dp).background(Color(0xFF0A111B))) {
+                val end = series.lastOrNull()?.ms ?: return@Canvas
+                for (i in 1..3) drawLine(Color(0xFF273749),Offset(0f,size.height*i/4),Offset(size.width,size.height*i/4))
+                var previous: Offset? = null
+                var time = 0L
+                for (point in series) {
+                    val y = value(point)
+                    if(y == null) { previous = null; continue }
+                    val pos = Offset(size.width*(1f-(end-point.ms)/60000f),size.height*(1f-(y/top).toFloat())*0.94f+size.height*0.03f)
+                    if (point.ms-time <= 5000) previous?.let { drawLine(Color(0xFF62DCC9),it,pos,2.dp.toPx()) }
+                    previous=pos
+                    time=point.ms
+                }
+            }
+            Text("Данные с начала подключения или сброса. При остановке опроса график замирает.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick=reset) { Text("Сбросить поездку") }
+        }
+    }
 }
