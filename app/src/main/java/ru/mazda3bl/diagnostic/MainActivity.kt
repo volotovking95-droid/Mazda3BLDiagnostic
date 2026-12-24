@@ -387,7 +387,7 @@ private fun DiagnosticScreen(
             }
             if (pollCycle % 2 == 0) {
                 add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
-                if (values["fuelRate"] == null && pollCycle % 8 != 3 && pollCycle % 4 == 0) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
+                if (values["fuelRate"] == null && pollCycle % 4 == 0) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
             }
             if (pollCycle % 10 == 0) {
                 mil = readPid("01").takeIf { it.size >= 4 }?.firstOrNull()?.let { (it and 128) != 0 }
@@ -607,6 +607,16 @@ private fun DiagnosticScreen(
                         support = command("0100")
                     }
                 }
+                // Prefer physical PCM requests only after a successful probe; restore functional addressing otherwise.
+                val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
+                if (protocol in setOf("6", "8") && command("ATSH7E0").contains("OK", true)) {
+                    val pcmSupport = command("0100")
+                    val pcmRpm = decodeHexResponse(command("010C"), "41", "0C")
+                    if (pcmRpm.size >= 2 && decodeSupportedPids(pcmSupport, 0).isNotEmpty()) {
+                        support = pcmSupport
+                    }
+                    check(command("ATSH7DF").contains("OK", true))
+                }
                 pidSupport = support.ifBlank { "Нет ответа" }
                 supportedPids = emptySet()
                 val detected = linkedSetOf<Int>()
@@ -653,6 +663,7 @@ private fun DiagnosticScreen(
         connected = false
         rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
         currentGear = null; fuelLevel = null; odometer = null; mil = null; readings = emptyMap()
+        freezeFrame = "Стоп-кадр не считан"
         supportedPids = emptySet(); consecutiveFailures = 0
         addressedResponses = emptyList(); ecuResponses = emptyList()
         discoveryStatus = "Нет соединения"
