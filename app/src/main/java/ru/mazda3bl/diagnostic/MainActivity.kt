@@ -360,7 +360,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.5.8", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.5.9", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -926,7 +926,7 @@ private fun MazdaIntegratedCluster(
 
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
         val miniY=h*0.805f
-        val miniR=minOf(h*0.078f,w*0.061f)
+        val miniR=minOf(h*0.090f,w*0.075f)
         miniGauge(w*0.31f,miniY,miniR,coolantProgress,true,coolant != null)
         miniGauge(w*0.69f,miniY,miniR,fuelProgress,false,fuelLevel != null)
         label("C",w*0.31f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
