@@ -1169,17 +1169,6 @@ private fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth().height(390.dp)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    OemMiniValue(
-                        "ОЖ",
-                        coolant?.let { "${it.toInt()}°C" } ?: "—",
-                        valueColor = when {
-                            coolant == null -> silver
-                            coolant < 70.0 -> blue
-                            coolant >= 105.0 -> red
-                            else -> silver
-                        },
-                        temperature = coolant
-                    )
                     OemMiniValue("НАПРЯЖЕНИЕ", voltage?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "—")
                     OemMiniValue("НАГРУЗКА", load?.let { "${it.toInt()}%" } ?: "—")
                     OemMiniValue("ДРОССЕЛЬ", throttle?.let { "${it.toInt()}%" } ?: "—")
@@ -1331,7 +1320,7 @@ private fun MazdaIntegratedCluster(
                 val fraction = if (isTemp) (value + 20) / 150.0 else value / 100.0
                 val angle = Math.toRadians(135.0 + 270.0 * fraction)
                 val ink = if (isTemp && value < 60) android.graphics.Color.rgb(66,165,245) else if (isTemp && value >= 110) android.graphics.Color.rgb(255,65,74) else android.graphics.Color.WHITE
-                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*r*0.52f, cy + sin(angle).toFloat()*r*0.52f+r*0.065f, r*(if(isTemp) 0.22f else 0.17f), ink, true)
+                label(if (isTemp) value.toString() else "$value%", cx + cos(angle).toFloat()*r*0.60f, cy + sin(angle).toFloat()*r*0.60f+r*0.065f, r*(if(isTemp) 0.19f else 0.16f), ink, true)
             }
             if (valid) {
                 val a=Math.toRadians(135.0+270.0*progress)
@@ -1361,7 +1350,7 @@ private fun MazdaIntegratedCluster(
             topLeft = Offset(w*0.025f,h*0.035f), size = androidx.compose.ui.geometry.Size(w*0.95f,h*0.93f),
             cornerRadius = cavity, style = Stroke(1.dp.toPx()))
 
-        val mainY=h*0.365f
+        val mainY=h*0.285f
         val mainR=minOf(h*0.300f,w*0.205f)
         // The two large dials sit in the same recessed fascia, with a narrow center information window.
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407).copy(alpha=0.72f),
@@ -1373,28 +1362,24 @@ private fun MazdaIntegratedCluster(
         label("км/ч",w*0.745f,mainY+mainR*0.52f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
 
         // Center display remains a live readout, not part of a static background.
-        val boxL=w*0.425f; val boxR=w*0.575f; val boxT=h*0.235f; val boxB=h*0.565f
+        val boxL=w*0.425f; val boxR=w*0.575f; val boxT=h*0.155f; val boxB=h*0.485f
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF020407),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
         drawRoundRect(androidx.compose.ui.graphics.Color(0xFF9AA7B4).copy(alpha=0.78f),Offset(boxL,boxT),androidx.compose.ui.geometry.Size(boxR-boxL,boxB-boxT),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
-        label("MAZDA",w*0.5f,h*0.305f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
-        label(gear ?: "—",w*0.5f,h*0.405f,mainR*(if((gear?.length ?: 0)>3) 0.13f else 0.28f),android.graphics.Color.rgb(255,255,255),true)
-        label("ОДОМЕТР",w*0.5f,h*0.485f,mainR*0.085f,android.graphics.Color.rgb(137,147,158),true)
+        label("MAZDA",w*0.5f,h*0.225f,mainR*0.15f,android.graphics.Color.rgb(224,230,236),true)
+        label(gear ?: "—",w*0.5f,h*0.325f,mainR*(if((gear?.length ?: 0)>3) 0.13f else 0.28f),android.graphics.Color.rgb(255,255,255),true)
+        label("ОДОМЕТР",w*0.5f,h*0.405f,mainR*0.095f,android.graphics.Color.rgb(137,147,158),true)
         val odoText=odometer?.let{String.format(java.util.Locale.US,"%.0f км",it)}?:"— км"
-        label(odoText,w*0.5f,h*0.535f,mainR*0.105f,android.graphics.Color.rgb(255,255,255),true)
+        label(odoText,w*0.5f,h*0.455f,mainR*0.12f,android.graphics.Color.rgb(255,255,255),true)
 
-        label("РАСХОД",w*0.5f,h*0.635f,mainR*0.10f,android.graphics.Color.LTGRAY,true)
-        label(consumption,w*0.5f,h*0.685f,mainR*0.115f,android.graphics.Color.WHITE,true)
+        label("РАСХОД",w*0.5f,h*0.535f,mainR*0.13f,android.graphics.Color.LTGRAY,true)
+        label(consumption,w*0.5f,h*0.58f,mainR*0.18f,android.graphics.Color.WHITE,true)
         // Auxiliary gauges are kept inside the binnacle with enough bottom clearance for labels.
-        val miniY=h*0.775f
-        val miniR=minOf(h*0.115f,w*0.10f)
-        miniGauge(w*0.31f,miniY,miniR,coolantProgress,true,coolant != null)
-        miniGauge(w*0.69f,miniY,miniR,fuelProgress,false,fuelLevel != null)
-        label("C",w*0.31f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(66,165,245),true)
-        label("H",w*0.31f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.rgb(255,65,74),true)
-        label("E",w*0.69f-miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
-        label("F",w*0.69f+miniR*0.95f,miniY+miniR*0.22f,miniR*0.34f,android.graphics.Color.LTGRAY,true)
-        label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",w*0.31f,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<70->android.graphics.Color.rgb(66,165,245);coolant>=105->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
-        label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",w*0.69f,miniY+miniR*1.55f,miniR*0.30f,android.graphics.Color.LTGRAY,true)
+        val miniY=h*0.745f
+        val miniR=minOf(h*0.145f,w*0.14f)
+        miniGauge(w*0.27f,miniY,miniR,coolantProgress,true,coolant != null)
+        miniGauge(w*0.73f,miniY,miniR,fuelProgress,false,fuelLevel != null)
+        label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",w*0.27f,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<60->android.graphics.Color.rgb(66,165,245);coolant>=110->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
+        label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",w*0.73f,miniY+miniR*1.55f,miniR*0.30f,android.graphics.Color.LTGRAY,true)
     }
 }
 
