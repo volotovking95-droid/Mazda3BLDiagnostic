@@ -92,6 +92,9 @@ private fun DiagnosticScreen(
     var sessionFiles by remember { mutableStateOf(sessionStore.list()) }
     var activeSession by remember { mutableStateOf<java.io.File?>(null) }
     var sessionPaused by remember { mutableStateOf(false) }
+    var autoSession by remember { mutableStateOf(false) }
+    var viewedSession by remember { mutableStateOf<java.io.File?>(null) }
+    var viewedStats by remember { mutableStateOf<Map<String, SampleStats>>(emptyMap()) }
     var sessionError by remember { mutableStateOf("") }
     suspend fun saveSessionSample(demo: Boolean, values: Map<String, Double>) {
         val file = activeSession ?: return
@@ -111,6 +114,12 @@ private fun DiagnosticScreen(
     var log by remember { mutableStateOf("Готов к подключению. Выбери ранее сопряжённый ELM327.") }
     var connected by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
+    LaunchedEffect(connected, autoSession) {
+        if (connected && autoSession && activeSession == null) {
+            try { activeSession = sessionStore.start(false); sessionPaused = false; sessionError = ""; sessionFiles = sessionStore.list() }
+            catch (e: Exception) { sessionError = e.message ?: "Не удалось начать запись" }
+        }
+    }
     var reconnectEnabled by remember { mutableStateOf(false) }
     var reconnectJob by remember { mutableStateOf<Job?>(null) }
     var exchangeLog by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -654,13 +663,32 @@ private fun DiagnosticScreen(
                         TextButton(enabled = activeSession != null, onClick = { sessionPaused = !sessionPaused }) { Text(if (sessionPaused) "Продолжить" else "Пауза") }
                         TextButton(enabled = activeSession != null, onClick = { activeSession = null; sessionPaused = false; sessionFiles = sessionStore.list() }) { Text("Завершить") }
                     }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Switch(checked = autoSession, onCheckedChange = { autoSession = it })
+                        Text("Автозапись при подключении", modifier = Modifier.padding(start = 8.dp))
+                    }
+                    if (activeSession != null && !connected && activeSession?.name?.startsWith("obd_") == true) Text("Связь отсутствует. Записанные данные сохранены; ожидаем подключения.")
                     Text("Сохранённые сессии", style = MaterialTheme.typography.titleMedium)
                 }
                 items(sessionFiles, key = { it.name }) { file ->
                     Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(if (file.name.startsWith("demo_")) "Демонстрационная сессия" else "Диагностическая сессия")
                         Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.name.split("_").getOrNull(1)?.toLongOrNull() ?: file.lastModified())))
-                        Text(file.name, style = MaterialTheme.typography.bodySmall)
+                        Text("Размер: ${file.length() / 1024} КБ", style = MaterialTheme.typography.bodySmall)
+                        TextButton(enabled = file != activeSession, onClick = {
+                            scope.launch {
+                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) }; viewedStats = result; viewedSession = file }
+                                catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { sessionError = e.message ?: "Ошибка чтения" }
+                            }
+                        }) { Text("Просмотреть статистику") }
+                        if (viewedSession == file) {
+                            if (viewedStats.isEmpty()) Text("Нет измерений")
+                            viewedStats.forEach { (key, stats) ->
+                                Text(key, style = MaterialTheme.typography.labelLarge)
+                                Text(String.format(java.util.Locale.US, "Мин %.2f | Сред %.2f | Макс %.2f | N=%d", stats.min, stats.mean, stats.max, stats.count))
+                            }
+                        }
                     } }
                 }
             } else if (selectedTab == 3) {
