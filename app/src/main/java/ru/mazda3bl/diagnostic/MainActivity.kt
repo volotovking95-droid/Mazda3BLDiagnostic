@@ -729,7 +729,8 @@ private fun DashboardScreen(
                             coolant < 70.0 -> androidx.compose.ui.graphics.Color(0xFF42A5F5)
                             coolant >= 105.0 -> androidx.compose.ui.graphics.Color(0xFFFF414A)
                             else -> androidx.compose.ui.graphics.Color(0xFFE5E9ED)
-                        }
+                        },
+                        temperature = coolant
                     )
                     OemMiniValue("НАПРЯЖЕНИЕ", voltage?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "—")
                     OemMiniValue("НАГРУЗКА", load?.let { "${it.toInt()}%" } ?: "—")
@@ -1032,11 +1033,40 @@ private fun OemMazdaGauge(label: String, value: Double?, maximum: Double, majorD
 private fun OemMiniValue(
     title: String,
     value: String,
-    valueColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFFE5E9ED)
+    valueColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFFE5E9ED),
+    temperature: Double? = null
 ) {
     Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, color = androidx.compose.ui.graphics.Color(0xFF89939E), style = MaterialTheme.typography.labelSmall)
         Text(value, color = valueColor, style = MaterialTheme.typography.bodySmall)
+        if (temperature != null) {
+            Canvas(Modifier.width(58.dp).height(5.dp)) {
+                val segments = 15
+                val gap = 1.dp.toPx()
+                val segmentWidth = (size.width - gap * (segments - 1)) / segments
+                for (i in 0 until segments) {
+                    val zoneColor = when {
+                        i < 6 -> androidx.compose.ui.graphics.Color(0xFF42A5F5)
+                        i < 12 -> androidx.compose.ui.graphics.Color(0xFFE5E9ED)
+                        else -> androidx.compose.ui.graphics.Color(0xFFFF414A)
+                    }
+                    drawRoundRect(
+                        color = zoneColor.copy(alpha = 0.9f),
+                        topLeft = Offset(i * (segmentWidth + gap), 0f),
+                        size = androidx.compose.ui.geometry.Size(segmentWidth, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                    )
+                }
+                val markerX = ((temperature + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat() * size.width
+                drawLine(
+                    color = androidx.compose.ui.graphics.Color.White,
+                    start = Offset(markerX, -1.dp.toPx()),
+                    end = Offset(markerX, size.height + 1.dp.toPx()),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
     }
 }
 
