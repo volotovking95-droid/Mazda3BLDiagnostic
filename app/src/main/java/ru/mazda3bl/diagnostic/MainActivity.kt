@@ -213,7 +213,7 @@ private fun DiagnosticScreen(
     // Дополнительные PID опрашиваются по очереди, чтобы не перегружать ELM327.
     suspend fun pollOnce() = pollMutex.withLock {
         if (!connected || discovering) return@withLock
-        val cycleStartedAt = System.currentTimeMillis()
+        val cycleStartedAt = android.os.SystemClock.elapsedRealtime()
         var coreResponses = 0
         try {
             val r = readPid("0C")
@@ -269,7 +269,7 @@ private fun DiagnosticScreen(
                 } else null
             }
             readings = values
-            pollDurationMs = System.currentTimeMillis() - cycleStartedAt
+            pollDurationMs = android.os.SystemClock.elapsedRealtime() - cycleStartedAt
             if (coreResponses > 0) {
                 lastSuccessfulPollAt = System.currentTimeMillis()
                 successfulPolls++
@@ -297,7 +297,7 @@ private fun DiagnosticScreen(
                 try { socket?.close() } catch (_: Exception) {}
                 socket = null
             }
-            pollDurationMs = System.currentTimeMillis() - cycleStartedAt
+            pollDurationMs = android.os.SystemClock.elapsedRealtime() - cycleStartedAt
             failedPolls++
             lastPollError = e.message ?: "Неизвестная ошибка"
             log = "Ошибка чтения данных: $lastPollError"
@@ -501,6 +501,8 @@ private fun DiagnosticScreen(
         rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
         currentGear = null; fuelLevel = null; odometer = null; readings = emptyMap()
         supportedPids = emptySet(); consecutiveFailures = 0
+        addressedResponses = emptyList(); ecuResponses = emptyList()
+        discoveryStatus = "Нет соединения"
         status = "Не подключено"
         log = "Соединение закрыто."
     }
@@ -517,11 +519,11 @@ private fun DiagnosticScreen(
         if (demoMode && !connected) {
             var phase = 0
             while (demoMode && !connected) {
-                val wave = (kotlin.math.sin(phase * 0.16) + 1.0) / 2.0
+                val wave = (kotlin.math.sin(phase * 0.022857142857) + 1.0) / 2.0
                 demoRpm = 850.0 + wave * 2850.0
-                demoSpeed = (kotlin.math.sin(phase * 0.075).coerceAtLeast(0.0) * 118.0)
+                demoSpeed = (kotlin.math.sin(phase * 0.010714285714).coerceAtLeast(0.0) * 118.0)
                 phase++
-                delay(700)
+                delay(100)
             }
         }
     }
@@ -535,7 +537,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.6.4", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.6.8", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -1049,7 +1051,7 @@ private fun MazdaIntegratedCluster(
                 }
             }
             if (tach) drawArc(red, 135f+270f*0.825f, 270f*0.175f, false, Offset(cx-r*0.93f,cy-r*0.93f), androidx.compose.ui.geometry.Size(r*1.86f,r*1.86f), style=Stroke(r*0.035f))
-            drawArc(white.copy(alpha=0.16f),135f,270f*progress,false,Offset(cx-r*0.88f,cy-r*0.88f),androidx.compose.ui.geometry.Size(r*1.76f,r*1.76f),style=Stroke(r*0.045f))
+            if (valid) drawArc(white.copy(alpha=0.16f),135f,270f*progress,false,Offset(cx-r*0.88f,cy-r*0.88f),androidx.compose.ui.geometry.Size(r*1.76f,r*1.76f),style=Stroke(r*0.045f))
             if (valid) {
                 val a = Math.toRadians(135.0+270.0*progress)
                 val tip=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
