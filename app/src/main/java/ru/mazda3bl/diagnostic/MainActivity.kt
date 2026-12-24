@@ -95,6 +95,15 @@ private fun DiagnosticScreen(
     var autoSession by remember { mutableStateOf(false) }
     var viewedSession by remember { mutableStateOf<java.io.File?>(null) }
     var viewedStats by remember { mutableStateOf<Map<String, SampleStats>>(emptyMap()) }
+    var comparisonSession by remember { mutableStateOf<java.io.File?>(null) }
+    var comparisonStats by remember { mutableStateOf<Map<String, SampleStats>>(emptyMap()) }
+    LaunchedEffect(comparisonSession) {
+        comparisonStats = emptyMap()
+        val file = comparisonSession ?: return@LaunchedEffect
+        try { comparisonStats = withContext(Dispatchers.IO) { sessionStore.summarize(file) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { comparisonSession = null }
+    }
     var chartParameter by remember { mutableStateOf<String?>(null) }
     var chartPoints by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
     LaunchedEffect(viewedSession, chartParameter) {
@@ -678,6 +687,19 @@ private fun DiagnosticScreen(
                         Text("Автозапись при подключении", modifier = Modifier.padding(start = 8.dp))
                     }
                     if (activeSession != null && !connected && activeSession?.name?.startsWith("obd_") == true) Text("Связь отсутствует. Записанные данные сохранены; ожидаем подключения.")
+                    if (viewedSession != null && comparisonSession != null && viewedSession != comparisonSession) {
+                        Text("Сравнение: основная → выбранная", style = MaterialTheme.typography.titleMedium)
+                        val shared = viewedStats.keys.intersect(comparisonStats.keys)
+                        if (shared.isEmpty()) Text("Нет общих измерений")
+                        shared.sorted().forEach { key ->
+                            val a = viewedStats.getValue(key); val b = comparisonStats.getValue(key)
+                            Text(key, style = MaterialTheme.typography.labelLarge)
+                            Text(String.format(java.util.Locale.US, "Среднее: %.2f → %.2f (Δ %+.2f)", a.mean, b.mean, b.mean - a.mean))
+                            Text(String.format(java.util.Locale.US, "Мин/макс: %.2f / %.2f → %.2f / %.2f", a.min, a.max, b.min, b.max))
+                            Text("Выборок: ${a.count} → ${b.count}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { comparisonSession = null }) { Text("Закрыть сравнение") }
+                    }
                     Text("Сохранённые сессии", style = MaterialTheme.typography.titleMedium)
                 }
                 items(sessionFiles, key = { it.name }) { file ->
@@ -687,11 +709,12 @@ private fun DiagnosticScreen(
                         Text("Размер: ${file.length() / 1024} КБ", style = MaterialTheme.typography.bodySmall)
                         TextButton(enabled = file != activeSession, onClick = {
                             scope.launch {
-                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) }; viewedStats = result; chartParameter = result.keys.firstOrNull(); viewedSession = file }
+                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) }; viewedStats = result; chartParameter = result.keys.firstOrNull(); comparisonSession = null; viewedSession = file }
                                 catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { sessionError = e.message ?: "Ошибка чтения" }
                             }
                         }) { Text("Просмотреть статистику") }
+                        TextButton(enabled = viewedSession != null && viewedSession != file && file != activeSession && viewedSession?.name?.startsWith("demo_") == file.name.startsWith("demo_"), onClick = { comparisonSession = file }) { Text("Сравнить с открытой сессией") }
                         if (viewedSession == file) {
                             if (viewedStats.isEmpty()) Text("Нет измерений")
                             Text("Выберите параметр графика")
