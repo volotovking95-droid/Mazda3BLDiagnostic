@@ -208,6 +208,25 @@ private fun DiagnosticScreen(
     var reconnectEnabled by remember { mutableStateOf(false) }
     var reconnectJob by remember { mutableStateOf<Job?>(null) }
     var exchangeLog by remember { mutableStateOf<List<String>>(emptyList()) }
+    val rawHistory = remember { ExchangeHistory() }
+    var checkReport by remember { mutableStateOf("") }
+    var checkProgress by remember { mutableStateOf("") }
+    var savedNotice by remember { mutableStateOf("") }
+    var pendingText by remember { mutableStateOf<String?>(null) }
+    val textSaver = androidx.activity.compose.rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val snapshot = pendingText
+        pendingText = null
+        if (uri != null && snapshot != null) scope.launch {
+            savedNotice = try {
+                withContext(Dispatchers.IO) {
+                    checkNotNull(context.contentResolver.openOutputStream(uri,"wt")).bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
+                }
+                "Файл сохранён"
+            } catch (e: Exception) { "Не удалось записать файл: ${e.message}" }
+        }
+    }
     var requestCount by remember { mutableStateOf(0L) }
     var transportFailures by remember { mutableStateOf(0L) }
     var noDataCount by remember { mutableStateOf(0L) }
@@ -315,6 +334,7 @@ private fun DiagnosticScreen(
                 try {
                     val available = input.available()
                     if (available > 0) {
+                        if (result.length > 32768) throw IOException("ELM327: превышен размер ответа")
                         val count = input.read(buffer, 0, minOf(buffer.size, available))
                         if (count > 0) {
                             val part = String(buffer, 0, count, Charsets.US_ASCII)
@@ -322,7 +342,7 @@ private fun DiagnosticScreen(
                             if (part.contains(">") || result.contains(">")) break
                         }
                     } else {
-                        delay(15)
+                        delay(8)
                     }
                 } catch (e: IOException) {
                     throw e
@@ -337,6 +357,7 @@ private fun DiagnosticScreen(
         } catch (e: Exception) {
             transportFailures++
             exchangeLog = (exchangeLog + "$cmd → ОШИБКА: ${e.message}").takeLast(40)
+            rawHistory.add(System.currentTimeMillis(),cmd,android.os.SystemClock.elapsedRealtime()-started,"Ошибка: ${e.message}")
             throw e
         }
         lastLatencyMs = android.os.SystemClock.elapsedRealtime() - started
@@ -344,6 +365,7 @@ private fun DiagnosticScreen(
         averageLatencyMs += (lastLatencyMs - averageLatencyMs) / completedRequests
         if (response.contains("NO DATA", true) || response.isBlank()) noDataCount++
         exchangeLog = (exchangeLog + "$cmd [${lastLatencyMs} мс] → ${response.take(240)}").takeLast(40)
+        rawHistory.add(System.currentTimeMillis(),cmd,lastLatencyMs,response)
         response
     }
 
@@ -371,9 +393,9 @@ private fun DiagnosticScreen(
             // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
             if (shouldReadGear(pollCycle, supportedPids, currentGear)) {
                 val gearBytes = decodeHexResponse(command("01A4"), "41", "A4")
-                val gearStatus = decodeActualGearStatus(gearBytes)
-                currentGear = gearStatus?.let { "код $it" } ?: decodeActualGearRatio(gearBytes)?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
+                currentGear = blGear(gearBytes,s.firstOrNull())
             }
+            if ((s.firstOrNull() ?: 0) == 0) currentGear = null
 
             pollCycle = (pollCycle + 1) % 80
             val values = readings.toMutableMap()
@@ -412,9 +434,14 @@ private fun DiagnosticScreen(
                 13 -> add("33", "barometricPressure") { b -> b.firstOrNull()?.toDouble() }
                 15 -> add("46", "ambientTemp") { b -> b.firstOrNull()?.let { (it-40).toDouble() } }
             }
+            when (pollCycle % 40) {
+                8, 28 -> add("03","fuelLoop") { it.firstOrNull()?.toDouble() }
+                12 -> add("21","milDistance") { if (it.size >= 2) (it[0]*256+it[1]).toDouble() else null }
+                32 -> add("30","warmUps") { it.firstOrNull()?.toDouble() }
+            }
             if (pollCycle % 2 == 0) {
                 add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
-                if (values["fuelRate"] == null && pollCycle % 4 == 0) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
+                if (values["fuelRate"] == null && pollCycle % 8 != 4) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
             }
             // Keep slower requests out of the same ELM327 cycle.
             if (pollCycle % 10 == 2) {
@@ -452,6 +479,8 @@ private fun DiagnosticScreen(
             val sampleMs = android.os.SystemClock.elapsedRealtime()
             if ("fuelRate" in fresh) rateTime = sampleMs
             if ("maf" in fresh) mafTime = sampleMs
+            if (sampleMs - rateTime > 5000) values.remove("fuelRate")
+            if (sampleMs - mafTime > 5000) values.remove("maf")
             drive = drive.sample(sampleMs, fresh["speed"], fresh["rpm"],
                 values["fuelRate"]?.takeIf { sampleMs-rateTime <= 5000 },
                 values["maf"]?.takeIf { sampleMs-mafTime <= 5000 })
@@ -560,7 +589,7 @@ private fun DiagnosticScreen(
                     val address = id.toString(16).uppercase()
                     discoveryStatus = "Чтение числа DTC • $name ($address)"
                     check(command("ATSH$address").contains("OK", true))
-                    val result = moduleCount(command("1901FF"), id)
+                    val result = readModuleDetails(id) { command(it) }
                     moduleResults = moduleResults + (name to result)
                 }
             } else for (id in 0x7E0..0x7E7) {
@@ -613,6 +642,102 @@ private fun DiagnosticScreen(
         return decodeDtcResponse(command(service), positiveResponse)
     }
 
+    suspend fun collectCodes() {
+        storedDtcs = emptyList()
+        pendingDtcs = emptyList()
+        permanentDtcs = emptyList()
+        freezeFrame = "Стоп-кадр не получен"
+        dtcMessage = "Читаю сохранённые, ожидающие и постоянные ошибки…"
+        storedDtcs = readDtcService("03", "43")
+        pendingDtcs = readDtcService("07", "47")
+        permanentDtcs = readDtcService("0A", "4A")
+        val cause = decodeHexResponse(command("020200"), "42", "02")
+        if (cause.size >= 3 && cause[0] == 0 && (cause[1] != 0 || cause[2] != 0)) {
+            val code = "PCBU"[cause[1] shr 6].toString() + (cause[1] shr 4 and 3) + String.format(java.util.Locale.US, "%01X%02X", cause[1] and 15, cause[2])
+            val lines = mutableListOf("Стоп-кадр $code (00)")
+            for ((pid, label) in frameLabels) {
+                val b = decodeHexResponse(command("02${pid}00"), "42", pid)
+                frameValue(pid, b)?.let { lines.add("$label: $it") }
+            }
+            if (lines.size == 1) lines.add("Параметры кадра не получены")
+            freezeFrame = lines.joinToString("\n")
+        }
+        saveSessionSample(false, (storedDtcs.map { "DTC_stored_$it" } + pendingDtcs.map { "DTC_pending_$it" } + permanentDtcs.map { "DTC_permanent_$it" }).associateWith { 1.0 })
+        dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
+    }
+
+    suspend fun runVehicleCheck() = codeOperation {
+        val session = socket
+        val started = android.os.SystemClock.elapsedRealtime()
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.10.0",
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
+        fun stage(name: String) {
+            checkProgress = name
+            log.add("\n$name")
+        }
+        suspend fun ask(cmd: String): String {
+            check(connected && session === socket) { "Соединение прервано" }
+            return command(cmd)
+        }
+        try {
+            savedNotice = ""
+            moduleResults = emptyMap()
+            stage("1/4 • Адаптер")
+            for (cmd in listOf("ATI","ATDP","ATRV")) log.add("$cmd  " + ask(cmd).ifBlank { "нет ответа" })
+            stage("2/4 • Данные OBD-II")
+            val v = decodeHexResponse(ask("010D"),"41","0D").firstOrNull()
+            check(v == null || v == 0) { "Обнаружено движение. Повторите на стоянке." }
+            log.add("Скорость: ${v ?: "—"} км/ч")
+            val snapshot = mutableMapOf<String,Double>()
+            for ((pid,label) in frameLabels) {
+                if (pid == "0D") continue
+                val bytes = decodeHexResponse(ask("01$pid"),"41",pid)
+                log.add("$label: " + (frameValue(pid,listOf(0)+bytes) ?: "нет данных"))
+                if (pid in listOf("06","07") && bytes.isNotEmpty()) snapshot[pid] = (bytes[0]-128)*100.0/128
+            }
+            val loop = decodeHexResponse(ask("0103"),"41","03").firstOrNull()
+            log.add(fuelLoop(loop))
+            log.add(trimNote(snapshot["06"], snapshot["07"], loop))
+            val monitor = decodeHexResponse(ask("0101"),"41","01")
+            if (monitor.size>=4) log.add("MIL: ${if (monitor[0] and 128 != 0) "вкл" else "выкл"} • DTC: ${monitor[0] and 127}")
+            else log.add("MIL: нет данных")
+            val a4 = decodeHexResponse(ask("01A4"),"41","A4")
+            log.add("АКПП • PID A4: " + if (a4.size>=4) a4.take(4).joinToString(" ") { "%02X".format(it) } else "данные не получены")
+            log.add("Селектор и температура ATF не подтверждены.")
+            stage("3/4 • Коды OBD-II и стоп-кадр")
+            collectCodes()
+            for ((group,codes) in listOf("Сохранённые" to storedDtcs, "Ожидающие" to pendingDtcs, "Постоянные" to permanentDtcs)) {
+                log.add("$group: " + codes.joinToString().ifEmpty { "коды не получены" })
+            }
+            (storedDtcs+pendingDtcs+permanentDtcs).distinct().forEach { code ->
+                val info = dtcInfo(code)
+                log.add("$code • ${info.title}\nВозможные причины: ${info.causes}\nПроверить: ${info.checks}")
+            }
+            log.add(freezeFrame)
+            stage("4/4 • Адресный опрос UDS")
+            log.add("Назначения адресов предварительные. Отсутствие ответа не подтверждает исправность или отказ.")
+            scanModules({ ask(it) }, { name,result ->
+                val id = moduleTargets[name]?.toString(16)?.uppercase().orEmpty()
+                log.add("$name $id • $result")
+                if (name in moduleTargets) moduleResults = moduleResults + (name to result)
+            }, {
+                connected = false
+                try { session?.close() } catch (_:Exception) {}
+                socket = null
+            })
+            log.add("Получено счётчиков DTC: ${moduleResults.values.count { it.startsWith("DTC:") }} из ${moduleTargets.size}")
+            log.add("Проверка завершена. Пустой ответ OBD может означать неподдерживаемый сервис.")
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            dtcMessage = "Проверка прервана: ${e.message}"
+            log.add(dtcMessage)
+        } finally {
+            log.add("Время: ${(android.os.SystemClock.elapsedRealtime()-started)/1000} с")
+            checkReport = log.joinToString("\n")
+            checkProgress = ""
+        }
+    }
+
     suspend fun clearStoredAndPendingDtcs(): String {
         val response = command("04")
         val positive = response.lineSequence().any { line ->
@@ -639,6 +764,16 @@ private fun DiagnosticScreen(
             drive = DriveLog()
         } else drive = drive.copy(previous = null, history = emptyList())
         moduleResults = emptyMap()
+        storedDtcs = emptyList()
+        pendingDtcs = emptyList()
+        permanentDtcs = emptyList()
+        freezeFrame = "Стоп-кадр не считан"
+        dtcMessage = "Ошибки ещё не считаны"
+        lastSuccessfulPollAt = 0L
+        currentGear = null
+        fuelLevel = null
+        odometer = null
+        mil = null
         addressedResponses = emptyList()
         ecuResponses = emptyList()
         readings = emptyMap()
@@ -862,7 +997,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.9.3", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.10.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -981,7 +1116,7 @@ private fun DiagnosticScreen(
                             if (currentGear == null)
                                 "АКПП: нет данных PID A4. Номер передачи не подменяется расчётом."
                             else
-                                "АКПП: PID A4 — $currentGear. Код статуса требует проверки на Mazda.",
+                                "АКПП: PID A4 — $currentGear. Оценка по передаточному числу. Положение селектора неизвестно.",
                             color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1066,6 +1201,33 @@ private fun DiagnosticScreen(
                     } }
                 }
             } else if (selectedTab == 3) {
+                item {
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Проверка автомобиля",style=MaterialTheme.typography.titleLarge)
+                            Text("На стоянке, с включённым зажиганием. Опрос временно приостановит Live. Ошибки сохранятся в ЭБУ.")
+                            Button(onClick={ scope.launch { runVehicleCheck() } },
+                                enabled=connected && !connecting && !discovering && !readingCodes,modifier=Modifier.fillMaxWidth()) {
+                                Text(checkProgress.ifBlank { "Проверить автомобиль" })
+                            }
+                            if(checkProgress.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Row(Modifier.fillMaxWidth()) {
+                                TextButton(enabled=checkReport.isNotBlank() && pendingText==null && checkProgress.isEmpty(),
+                                    onClick={ pendingText=checkReport; textSaver.launch("Mazda-report-${System.currentTimeMillis()}.txt") }) { Text("Сохранить отчёт") }
+                                TextButton(enabled=pendingText==null && checkProgress.isEmpty() && exchangeLog.isNotEmpty(),
+                                    onClick={ pendingText=rawHistory.export(); textSaver.launch("Mazda-ELM-${System.currentTimeMillis()}.txt") }) { Text("Журнал ELM") }
+                            }
+                            Text("Журнал содержит до 1500 последних команд и ответов с момента запуска или сброса статистики.",style=MaterialTheme.typography.bodySmall)
+                            if(savedNotice.isNotEmpty()) Text(savedNotice)
+                            if(checkProgress.isEmpty() && checkReport.isNotEmpty()) {
+                                Text("Последний отчёт",style=MaterialTheme.typography.titleMedium)
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(checkReport,style=MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
                 item { VehicleModulesScreen(results = moduleResults, onExtended = { scope.launch { scanStandardCanAddresses(true) } }, adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering || readingCodes || connecting, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
             } else if (selectedTab == 1) {
             item {
@@ -1154,24 +1316,7 @@ private fun DiagnosticScreen(
                             Button(onClick = {
                                 scope.launch {
                                     codeOperation { try {
-                                        freezeFrame = "Стоп-кадр не получен"
-                                        dtcMessage = "Читаю сохранённые, ожидающие и постоянные ошибки…"
-                                        storedDtcs = readDtcService("03", "43")
-                                        pendingDtcs = readDtcService("07", "47")
-                                        permanentDtcs = readDtcService("0A", "4A")
-                                        val cause = decodeHexResponse(command("020200"), "42", "02")
-                                        if (cause.size >= 3 && cause[0] == 0 && (cause[1] != 0 || cause[2] != 0)) {
-                                            val code = "PCBU"[cause[1] shr 6].toString() + (cause[1] shr 4 and 3) + String.format(java.util.Locale.US, "%01X%02X", cause[1] and 15, cause[2])
-                                            val lines = mutableListOf("Стоп-кадр $code (00)")
-                                            for ((pid, label) in frameLabels) {
-                                                val b = decodeHexResponse(command("02${pid}00"), "42", pid)
-                                                frameValue(pid, b)?.let { lines.add("$label: $it") }
-                                            }
-                                            if (lines.size == 1) lines.add("Параметры кадра не получены")
-                                            freezeFrame = lines.joinToString("\n")
-                                        }
-                                        saveSessionSample(false, (storedDtcs.map { "DTC_stored_$it" } + pendingDtcs.map { "DTC_pending_$it" } + permanentDtcs.map { "DTC_permanent_$it" }).associateWith { 1.0 })
-                                        dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
+                                        collectCodes()
                                     } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" } }
                                 }
                             }, enabled = connected && !readingCodes && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Прочитать") }
@@ -1250,10 +1395,23 @@ private fun DiagnosticScreen(
                     }
                 }
             }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("Смесеобразование и история MIL",style=MaterialTheme.typography.titleMedium)
+                        val loop = readings["fuelLoop"]?.toInt()
+                        Text(fuelLoop(loop))
+                        Text(trimNote(readings["stft"],readings["ltft"],loop))
+                        Text("Пробег с горящим CHECK: ${readings["milDistance"]?.toInt() ?: "—"} км")
+                        Text("Прогревов после сброса: ${readings["warmUps"]?.toInt() ?: "—"}")
+                    }
+                }
+            }
             items(referenceParameters) { parameter ->
                 val value = readings[parameter.key]
                 val warmIdle = connected && (rpm.toDoubleOrNull()?.let { it in 550.0..1000.0 } == true) && speed.toDoubleOrNull() == 0.0 && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
                 val eligible = when(parameter.key) {
+                    "stft","ltft" -> connected && readings["fuelLoop"] == 2.0
                     "rpm","load","maf","map","throttle","timing" -> warmIdle
                     "coolant" -> connected && (coolant.removeSuffix(" °C").toDoubleOrNull()?.let { it >= 80.0 } == true)
                     "ecuVoltage" -> connected && (rpm.toDoubleOrNull()?.let { it > 0 } == true)
@@ -1293,7 +1451,7 @@ private fun DiagnosticScreen(
                         Text("Ошибок транспорта: $transportFailures | NO DATA / пусто: $noDataCount")
                         Text("Последний ответ: $lastLatencyMs мс | Среднее: ${averageLatencyMs.toLong()} мс")
                         Text("Время включает Bluetooth и обработку ELM327, а не только ЭБУ.", fontSize = 11.sp)
-                        TextButton(onClick = { requestCount = 0; transportFailures = 0; noDataCount = 0; lastLatencyMs = 0; averageLatencyMs = 0.0; completedRequests = 0; exchangeLog = emptyList() }, enabled = !connected && !connecting) { Text("Сбросить статистику") }
+                        TextButton(onClick = { rawHistory.clear(); requestCount = 0; transportFailures = 0; noDataCount = 0; lastLatencyMs = 0; averageLatencyMs = 0.0; completedRequests = 0; exchangeLog = emptyList() }, enabled = !connected && !connecting) { Text("Сбросить статистику") }
                         exchangeLog.takeLast(40).forEach { Text(it, fontSize = 11.sp) }
                     }
                 }
@@ -1412,8 +1570,8 @@ private fun VehicleModulesScreen(results: Map<String,String>, onExtended: () -> 
         }
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                Text("Число DTC по адресам Mazda • UDS",style=MaterialTheme.typography.titleMedium)
-                Text("Проверяйте на стоянке. Только чтение 19 01 FF. Назначение адресов предварительное. Блоки другой шины могут быть недоступны.",style=MaterialTheme.typography.bodySmall)
+                Text("Коды DTC по адресам Mazda • UDS",style=MaterialTheme.typography.titleMedium)
+                Text("Проверяйте на стоянке. Только чтение 19 01 FF и 19 02 FF. Назначение адресов предварительное. Блоки другой шины могут быть недоступны.",style=MaterialTheme.typography.bodySmall)
                 Button(onClick=onExtended,enabled=adapterConnected && !discovering) { Text("Проверить 6 адресов") }
                 moduleTargets.forEach { (name,id) ->
                     Text("$name · ${id.toString(16).uppercase()}  ${if (adapterConnected) results[name] ?: "—" else "—"}")
@@ -1435,7 +1593,7 @@ private fun VehicleModulesScreen(results: Map<String,String>, onExtended: () -> 
                     }
                     val state = when {
                         !adapterConnected -> "ОТКЛЮЧЁН"
-                        code in results -> results.getValue(code).let { if (it.startsWith("DTC:")) it else "СМ. АДРЕС" }
+                        code in results -> results.getValue(code).let { if (it.startsWith("DTC:")) it.substringBefore("\n") else "СМ. АДРЕС" }
                         engine && pcmResponding -> "OBD ОТВЕТ ЕСТЬ"
                         engine -> "НЕТ ДАННЫХ"
                         else -> "НЕ ОПРОШЕН"
@@ -2208,7 +2366,7 @@ private fun TripPanel(log: DriveLog, demo: Boolean, level: Double?, tank: String
             OutlinedTextField(value=tank,onValueChange={ s ->
                 if (s.isEmpty() || (s.length<=3 && (s.toIntOrNull() ?: 0) in 1..200)) edit(s)
             },singleLine=true,label={Text("Бак, л (штатно 55)")},modifier=Modifier.fillMaxWidth(),
-                keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number)) 
+                keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
             if (tank.isBlank()) Text("Используется штатный объём 55 л")
             Row(Modifier.fillMaxWidth()) {
                 listOf("Скорость","Обороты","Расход").forEachIndexed { i,name ->
