@@ -107,6 +107,15 @@ private fun DiagnosticScreen(
     var viewedDuration by remember { mutableStateOf<Long?>(null) }
     var chartParameter by remember { mutableStateOf<String?>(null) }
     var chartPoints by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
+    var comparisonPoints by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
+    LaunchedEffect(comparisonSession, chartParameter) {
+        comparisonPoints = emptyList()
+        val file = comparisonSession ?: return@LaunchedEffect
+        val parameter = chartParameter ?: return@LaunchedEffect
+        try { comparisonPoints = withContext(Dispatchers.IO) { sessionStore.series(file, parameter) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { comparisonPoints = emptyList() }
+    }
     LaunchedEffect(viewedSession, chartParameter) {
         chartPoints = emptyList()
         val file = viewedSession ?: return@LaunchedEffect
@@ -768,7 +777,7 @@ private fun DiagnosticScreen(
                         }
                         TextButton(enabled = file != activeSession, onClick = {
                             scope.launch {
-                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) to sessionStore.duration(file) }; viewedStats = result.first; viewedDuration = result.second; chartParameter = result.first.keys.firstOrNull(); comparisonSession = null; viewedSession = file }
+                                try { val result = withContext(Dispatchers.IO) { sessionStore.summarize(file) to sessionStore.duration(file) }; viewedStats = result.first; viewedDuration = result.second; chartParameter = result.first.keys.firstOrNull { !it.startsWith("DTC_") }; comparisonSession = null; viewedSession = file }
                                 catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { sessionError = e.message ?: "Ошибка чтения" }
                             }
@@ -778,9 +787,14 @@ private fun DiagnosticScreen(
                             viewedDuration?.let { Text("Интервал измерений: ${it / 60000} мин ${(it / 1000) % 60} с") }
                             if (viewedStats.isEmpty()) Text("Нет измерений")
                             Text("Выберите параметр графика")
-                            viewedStats.keys.forEach { key -> TextButton(onClick = { chartParameter = key }) { Text((if (chartParameter == key) "● " else "○ ") + key) } }
-                            if (chartPoints.isNotEmpty()) SessionLineChart(chartPoints)
-                            viewedStats.forEach { (key, stats) ->
+                            viewedStats.keys.filterNot { it.startsWith("DTC_") }.forEach { key -> TextButton(onClick = { chartParameter = key }) { Text((if (chartParameter == key) "● " else "○ ") + key) } }
+                            if (chartPoints.isNotEmpty()) SessionLineChart(chartPoints, comparisonPoints)
+                            val events = viewedStats.filterKeys { it.startsWith("DTC_") }
+                            if (events.isNotEmpty()) {
+                                Text("Ошибки, считанные во время записи")
+                                events.forEach { (key, stats) -> Text("${key.removePrefix("DTC_")} • обнаружений: ${stats.count}") }
+                            }
+                            viewedStats.filterKeys { !it.startsWith("DTC_") }.forEach { (key, stats) ->
                                 Text(key, style = MaterialTheme.typography.labelLarge)
                                 Text(String.format(java.util.Locale.US, "Мин %.2f | Сред %.2f | Макс %.2f | N=%d", stats.min, stats.mean, stats.max, stats.count))
                             }
@@ -845,6 +859,7 @@ private fun DiagnosticScreen(
                                         storedDtcs = readDtcService("03", "43")
                                         pendingDtcs = readDtcService("07", "47")
                                         permanentDtcs = readDtcService("0A", "4A")
+                                        saveSessionSample(false, (storedDtcs.map { "DTC_stored_$it" } + pendingDtcs.map { "DTC_pending_$it" } + permanentDtcs.map { "DTC_permanent_$it" }).associateWith { 1.0 })
                                         dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
                                     } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" }
                                 }
@@ -1681,18 +1696,44 @@ private fun ParameterRow(parameter: ReferenceParameter, value: Double?) {
     }
 }
 @Composable
-private fun SessionLineChart(points: List<Pair<Long, Double>>) {
-    val low = points.minOf { it.second }
-    val high = points.maxOf { it.second }
-    val start = points.first().first
-    val duration = (points.last().first - start).coerceAtLeast(1L)
+private fun SessionLineChart(points: List<Pair<Long, Double>>, comparison: List<Pair<Long, Double>>) {
+    var zoom by remember(points, comparison) { mutableStateOf(1f) }
+    var pan by remember(points, comparison) { mutableStateOf(0f) }
+    var cursor by remember(points, comparison) { mutableStateOf(0f) }
+    fun relative(series: List<Pair<Long, Double>>) = series.map { (it.first - series.first().first) to it.second }
+    val a = relative(points)
+    val b = relative(comparison)
+    val duration = maxOf(a.maxOf { it.first }, b.maxOfOrNull { it.first } ?: 0L, 1L).toDouble()
+    val span = duration / zoom
+    val left = (duration - span) * pan
+    val right = left + span
+    val visible = (a + b).filter { it.first.toDouble() in left..right }
+    val low = (visible.ifEmpty { a + b }).minOf { it.second }
+    val high = (visible.ifEmpty { a + b }).maxOf { it.second }
     val range = (high - low).coerceAtLeast(0.000001)
     val color = MaterialTheme.colorScheme.primary
+    val secondColor = MaterialTheme.colorScheme.tertiary
+    val cursorTime = left + span * cursor
+    val nearest = a.minByOrNull { kotlin.math.abs(it.first - cursorTime) }
+    Text("Масштаб: ${zoom.toInt()}×")
+    Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..10f, steps = 8)
+    if (zoom > 1f) { Text("Положение"); Slider(value = pan, onValueChange = { pan = it }) }
     Text(String.format(java.util.Locale.US, "Макс %.2f", high))
-    Canvas(Modifier.fillMaxWidth().height(160.dp)) {
-        fun point(p: Pair<Long, Double>) = Offset(((p.first - start).toDouble() / duration).toFloat() * size.width, size.height * (1f - ((p.second - low) / range).toFloat()))
-        points.zipWithNext().forEach { (a, b) -> drawLine(color, point(a), point(b), strokeWidth = 2.dp.toPx()) }
-        if (points.size == 1) drawCircle(color, radius = 3.dp.toPx(), center = point(points.first()))
+    Canvas(Modifier.fillMaxWidth().height(180.dp)) {
+        fun point(p: Pair<Long, Double>) = Offset(((p.first - left) / span).toFloat() * size.width, size.height * (1f - ((p.second - low) / range).toFloat()))
+        fun drawSeries(series: List<Pair<Long, Double>>, lineColor: androidx.compose.ui.graphics.Color) {
+            series.zipWithNext().forEach { (x, y) ->
+                if (x.first.toDouble() in left..right && y.first.toDouble() in left..right) drawLine(lineColor, point(x), point(y), strokeWidth = 2.dp.toPx())
+            }
+            if (series.size == 1 && series.first().first.toDouble() in left..right) drawCircle(lineColor, 3.dp.toPx(), point(series.first()))
+        }
+        drawSeries(a, color)
+        drawSeries(b, secondColor)
+        drawLine(color.copy(alpha = 0.5f), Offset(size.width * cursor, 0f), Offset(size.width * cursor, size.height))
     }
-    Text(String.format(java.util.Locale.US, "Мин %.2f • %.1f с • %d точек", low, duration / 1000.0, points.size))
+    Text(String.format(java.util.Locale.US, "Мин %.2f • %.1f–%.1f с", low, left / 1000, right / 1000))
+    if (b.isNotEmpty()) Text("Основная: первый цвет • сравнение: второй цвет")
+    Text("Выбор точки")
+    Slider(value = cursor, onValueChange = { cursor = it })
+    nearest?.let { Text(String.format(java.util.Locale.US, "Ближайшая выборка: %.1f с • %.2f", it.first / 1000.0, it.second)) }
 }
