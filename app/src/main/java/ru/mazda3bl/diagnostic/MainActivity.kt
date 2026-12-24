@@ -226,6 +226,7 @@ private fun DiagnosticScreen(
     var ecuResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var discoveryStatus by remember { mutableStateOf("Поиск ещё не запускался") }
     var discovering by remember { mutableStateOf(false) }
+    var readingCodes by remember { mutableStateOf(false) }
     var addressedResponses by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var storedDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingDtcs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -331,7 +332,8 @@ private fun DiagnosticScreen(
     // Приоритетный быстрый опрос: основные стрелки читаются в каждом цикле.
     // Дополнительные PID опрашиваются по очереди, чтобы не перегружать ELM327.
     suspend fun pollOnce() = pollMutex.withLock {
-        if (!connected || discovering) return@withLock
+        if (!connected) return@withLock
+        if (discovering || readingCodes) { delay(80); return@withLock }
         val cycleStartedAt = android.os.SystemClock.elapsedRealtime()
         var coreResponses = 0
         try {
@@ -342,8 +344,8 @@ private fun DiagnosticScreen(
             val t = readPid("05")
             coolant = if (t.isNotEmpty()) { coreResponses++; "${t[0] - 40} °C" } else "--"
             // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
-            if (pollCycle % 4 == 0) {
-                val gearBytes = readPid("A4")
+            if (shouldReadGear(pollCycle, supportedPids, currentGear)) {
+                val gearBytes = decodeHexResponse(command("01A4"), "41", "A4")
                 val gearStatus = decodeActualGearStatus(gearBytes)
                 currentGear = gearStatus?.let { "код $it" } ?: decodeActualGearRatio(gearBytes)?.let { "i=" + String.format(java.util.Locale.US, "%.3f", it) }
             }
@@ -451,14 +453,11 @@ private fun DiagnosticScreen(
     }
 
     suspend fun discoverObdResponders() {
-        if (!connected || discovering || connecting) return
+        if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         discoveryStatus = "Опрос функционального OBD-II запроса 0100…"
-        val wasPolling = liveJob?.isActive == true
-        liveJob?.cancel()
-        liveJob?.join()
-        liveJob = null
         try {
+            pollMutex.withLock { check(connected) }
             command("ATH1")
             val raw = command("0100")
             val supported = linkedSetOf<Int>()
@@ -492,27 +491,18 @@ private fun DiagnosticScreen(
             discoveryStatus = "Ошибка поиска: ${e.message ?: "нет данных"}"
         } finally {
             discovering = false
-            if (wasPolling && connected) {
-                liveJob = scope.launch {
-                    while (isActive && connected) {
-                        pollOnce()
-                        if (isActive && connected && consecutiveFailures >= 3) delay(300)
-                    }
-                }
-            }
+
         }
     }
 
     suspend fun scanStandardCanAddresses() {
-        if (!connected || discovering || connecting) return
+        if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         addressedResponses = emptyList()
-        val wasPolling = liveJob?.isActive == true
-        liveJob?.cancel()
-        liveJob?.join()
-        liveJob = null
+
         var headerChanged = false
         try {
+            pollMutex.withLock { check(connected) }
             val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
             if (protocol !in setOf("6", "8")) {
                 discoveryStatus = "Адресный опрос доступен только для 11-битного CAN; протокол $protocol"
@@ -549,9 +539,22 @@ private fun DiagnosticScreen(
                 }
             }
             discovering = false
-            if (wasPolling && connected) liveJob = scope.launch { while (isActive && connected) { pollOnce(); delay(20) } }
+
         }
     }
+    suspend fun codeOperation(action: suspend () -> Unit) {
+        if (!connected || connecting || discovering || readingCodes) return
+        readingCodes = true
+        val session = socket
+        try {
+            pollMutex.withLock {
+                if (connected && socket === session) action()
+            }
+        } finally {
+            readingCodes = false
+        }
+    }
+
 
     suspend fun readDtcService(service: String, positiveResponse: String): List<String> {
         return decodeDtcResponse(command(service), positiveResponse)
@@ -629,6 +632,7 @@ private fun DiagnosticScreen(
                     if (base + 0x20 in decoded && base < 0xE0) base += 0x20 else break
                 }
                 supportedPids = detected
+                pollCycle = 0
                 log = "Инициализация завершена.\n0100: $support"
                 pollOnce()
                 liveJob?.cancel()
@@ -762,7 +766,7 @@ private fun DiagnosticScreen(
                 Text("MAZDA 3 BL DIAGNOSTIC", style = MaterialTheme.typography.headlineSmall)
                 Text("2010 • 1.6 бензин • АКПП", color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Версия 0.8.0", color = MaterialTheme.colorScheme.secondary)
+                    Text("Версия 0.8.1", color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = onToggleNightMode) {
                         Text(if (nightMode) "Дневной режим" else "Ночной режим")
                     }
@@ -853,7 +857,7 @@ private fun DiagnosticScreen(
                     if (!demoMode) {
                         Text(
                             if (currentGear == null)
-                                "АКПП: PID A4 недоступен. Номер передачи не подменяется расчётом."
+                                "АКПП: нет данных PID A4. Номер передачи не подменяется расчётом."
                             else
                                 "АКПП: PID A4 — $currentGear. Код статуса требует проверки на Mazda.",
                             color = MaterialTheme.colorScheme.secondary,
@@ -933,7 +937,7 @@ private fun DiagnosticScreen(
                     } }
                 }
             } else if (selectedTab == 3) {
-                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
+                item { VehicleModulesScreen(adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering || readingCodes || connecting, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
             } else if (selectedTab == 1) {
             item {
                 Card {
@@ -986,36 +990,29 @@ private fun DiagnosticScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 scope.launch {
-                                    try {
+                                    codeOperation { try {
+                                        freezeFrame = "Стоп-кадр не получен"
                                         dtcMessage = "Читаю сохранённые, ожидающие и постоянные ошибки…"
                                         storedDtcs = readDtcService("03", "43")
                                         pendingDtcs = readDtcService("07", "47")
                                         permanentDtcs = readDtcService("0A", "4A")
-                                        freezeFrame = "Стоп-кадр не получен"
                                         val cause = decodeHexResponse(command("020200"), "42", "02")
                                         if (cause.size >= 3 && cause[0] == 0 && (cause[1] != 0 || cause[2] != 0)) {
                                             val code = "PCBU"[cause[1] shr 6].toString() + (cause[1] shr 4 and 3) + String.format(java.util.Locale.US, "%01X%02X", cause[1] and 15, cause[2])
                                             val lines = mutableListOf("Стоп-кадр $code (00)")
-                                            for ((pid, label) in listOf("0C" to "Обороты", "0D" to "Скорость", "05" to "ОЖ", "04" to "Нагрузка")) {
+                                            for ((pid, label) in frameLabels) {
                                                 val b = decodeHexResponse(command("02${pid}00"), "42", pid)
-                                                if (b.size >= 2 && b[0] == 0) {
-                                                    val value = when (pid) {
-                                                        "0C" -> if (b.size >= 3) ((b[1]*256+b[2])/4.0).toString()+" об/мин" else null
-                                                        "0D" -> "${b[1]} км/ч"
-                                                        "05" -> "${b[1]-40} °C"
-                                                        else -> "${b[1]*100.0/255.0} %"
-                                                    }
-                                                    if (value != null) lines.add("$label: $value")
-                                                }
+                                                frameValue(pid, b)?.let { lines.add("$label: $it") }
                                             }
+                                            if (lines.size == 1) lines.add("Параметры кадра не получены")
                                             freezeFrame = lines.joinToString("\n")
                                         }
                                         saveSessionSample(false, (storedDtcs.map { "DTC_stored_$it" } + pendingDtcs.map { "DTC_pending_$it" } + permanentDtcs.map { "DTC_permanent_$it" }).associateWith { 1.0 })
                                         dtcMessage = if (storedDtcs.isEmpty() && pendingDtcs.isEmpty() && permanentDtcs.isEmpty()) "Коды не получены. Возможны отсутствие ошибок или неподдержка одного/нескольких режимов ЭБУ." else "Чтение завершено. Пустой ответ отдельного режима не означает неисправность."
-                                    } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" }
+                                    } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" } }
                                 }
-                            }, enabled = connected && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Прочитать") }
-                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Сбросить") }
+                            }, enabled = connected && !readingCodes && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Прочитать") }
+                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected && !readingCodes && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Сбросить") }
                         }
                         if (storedDtcs.isNotEmpty()) {
                             Text("Сохранённые ошибки", style = MaterialTheme.typography.labelLarge)
@@ -1042,9 +1039,9 @@ private fun DiagnosticScreen(
                             TextButton(onClick = {
                                 showClearDtcDialog = false
                                 scope.launch {
-                                    try {
+                                    codeOperation { try {
                                         dtcMessage = clearStoredAndPendingDtcs()
-                                    } catch (e: Exception) { dtcMessage = "Не удалось выполнить сброс: ${e.message}" }
+                                    } catch (e: Exception) { dtcMessage = "Не удалось выполнить сброс: ${e.message}" } }
                                 }
                             }) { Text("Подтвердить сброс") }
                         },
