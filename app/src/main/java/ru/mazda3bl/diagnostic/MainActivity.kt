@@ -386,7 +386,7 @@ private fun DiagnosticScreen(
             }
             if (pollCycle % 2 == 0) {
                 add("5E", "fuelRate") { b -> if (b.size >= 2) (b[0]*256+b[1])*0.05 else null }
-                if (values["fuelRate"] == null && pollCycle % 8 != 3) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
+                if (values["fuelRate"] == null && pollCycle % 8 != 3 && pollCycle % 4 == 0) add("10", "maf") { b -> if (b.size >= 2) (b[0]*256+b[1])/100.0 else null }
             }
             if (pollCycle % 10 == 0) {
                 mil = readPid("01").takeIf { it.size >= 4 }?.firstOrNull()?.let { (it and 128) != 0 }
