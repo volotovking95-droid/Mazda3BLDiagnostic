@@ -71,6 +71,19 @@ class OBDResponseParserTest {
     }
 
     @Test
+    fun decodesPermanentTroubleCodes() {
+        assertEquals(listOf("P0420"), decodeDtcResponse("4A 01 42 00 00", "4A"))
+    }
+
+    @Test
+    fun skipsHeaderOnlyEcuAndUsesFirstCompleteDtcResponse() {
+        assertEquals(
+            listOf("P0133"),
+            decodeDtcResponse("7E8 03 43\\r\\n7E9 03 43 01 33", "43")
+        )
+    }
+
+    @Test
     fun ignoresIncompleteTrailingDtcBytes() {
         assertEquals(listOf("P0133"), decodeDtcResponse("43 01 33 FF", "43"))
     }
