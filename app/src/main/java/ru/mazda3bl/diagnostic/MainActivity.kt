@@ -1307,14 +1307,18 @@ private fun MazdaIntegratedCluster(
                 drawArc(white.copy(alpha=0.55f),135f,270f,false,Offset(cx-r*0.84f,cy-r*0.84f),
                     androidx.compose.ui.geometry.Size(r*1.68f,r*1.68f),style=Stroke(r*0.035f))
             }
-            for(i in 0..10) {
-                val a=Math.toRadians(135.0+270.0*i/10.0)
-                val color=if(isTemp && i<=5) blue else if(isTemp && i>=9) red else silver
-                val p1=Offset(cx+cos(a).toFloat()*r*0.70f,cy+sin(a).toFloat()*r*0.70f)
+            val divisions = if (isTemp) 30 else 10
+            for(i in 0..divisions) {
+                val a=Math.toRadians(135.0+270.0*i/divisions)
+                val temperature = -20 + i*5
+                val major = if (isTemp) i%4==0 || i==divisions else i%2==0
+                val color=if(isTemp && temperature<60) blue else if(isTemp && temperature>=110) red else silver
+                val inner = r * if (major) 0.70f else 0.80f
+                val p1=Offset(cx+cos(a).toFloat()*inner,cy+sin(a).toFloat()*inner)
                 val p2=Offset(cx+cos(a).toFloat()*r*0.91f,cy+sin(a).toFloat()*r*0.91f)
-                drawLine(color,p1,p2,if(i%2==0)1.5.dp.toPx() else 0.8.dp.toPx(),StrokeCap.Round)
+                drawLine(color,p1,p2,if(major) r*0.035f else r*0.016f,StrokeCap.Round)
             }
-            val scaleValues = if (isTemp) listOf(-20, 20, 60, 100, 130) else listOf(0, 25, 50, 75, 100)
+            val scaleValues = if (isTemp) listOf(-20, 0, 20, 40, 60, 80, 100, 120, 130) else listOf(0, 25, 50, 75, 100)
             scaleValues.forEach { value ->
                 val fraction = if (isTemp) (value + 20) / 150.0 else value / 100.0
                 val angle = Math.toRadians(135.0 + 270.0 * fraction)
