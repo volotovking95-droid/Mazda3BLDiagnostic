@@ -132,6 +132,7 @@ internal class TripEngine(
             val rpm=fresh["rpm"]
             val speed=fresh["speed"]
             if(speed==null || speed==0.0 || now-directTime>2200) direct=null
+            if(direct==null) { current.remove("gearEstimate"); current.remove("gearRatio"); fresh.remove("gearEstimate"); fresh.remove("gearRatio") }
             val estimated=motion.update(rpm,speed,now)
             val gear=direct ?: estimated
             if(direct==null && estimated!=null) fresh["motionGear"]=estimated.drop(1).toDouble()
@@ -139,14 +140,14 @@ internal class TripEngine(
             if(gear!=previousGear) { event("Передача (${if(direct!=null) "A4" else "расчёт"}): ${gear ?: "—"}"); previousGear=gear }
             current.putAll(fresh)
             fresh.keys.forEach { times[it]=now }
-            current.keys.removeAll { key -> now-(times[key] ?: 0L) > if(key in listOf("fuelRate","maf")) 5000L else 60000L }
+            current.keys.removeAll { key -> now-(times[key] ?: 0L) > when(key) { "rpm","speed","motionGear","gearEstimate","gearRatio" -> 2200L; "fuelRate","maf","fuelLoop" -> 5000L; else -> 60000L } }
             if (rpm==null || rpm==0.0) { current.remove("fuelRate"); current.remove("maf") }
             val maf=usableMaf(current["maf"],current["fuelLoop"]?.toInt())
             if ("maf" in fresh && current["fuelRate"]==null) MazdaBL.mafRate(maf)?.let { fresh["estimatedLph"]=it }
             drive=drive.sample(now,speed,rpm,current["fuelRate"],maf)
             fresh["cycleMs"]=(now-start).toDouble()
             storage.sample(now,fresh)
-            if(rpm!=null || speed!=null) {
+            if(rpm!=null && speed!=null) {
                 count++
                 lastGood=now
                 lost=0
