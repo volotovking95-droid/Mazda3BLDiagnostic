@@ -278,7 +278,7 @@ private fun TripPlots(dir:File) {
             for((t,v) in points) {
                 val p=androidx.compose.ui.geometry.Offset(size.width*t/end,
                     size.height*(0.5-0.9*(v-(low+high)/2)/(high-low).coerceAtLeast(0.1)).toFloat())
-                if(t-time in 1L..(if(key=="rpm" || key=="speed") 2000L else 15000L)) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
+                if(t-time in 1L..(if(key=="rpm" || key=="speed" || key=="motionGear") 2000L else 15000L)) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
                 drawCircle(ink,1.3.dp.toPx(),p)
                 prev=p
                 time=t

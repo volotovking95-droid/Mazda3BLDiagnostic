@@ -90,7 +90,7 @@ internal suspend fun scanModules(ask: suspend (String)->String, onResult: (Strin
             configure("ATSH"+id.toString(16).uppercase())
             val details=readModuleDetails(id,ask)
             onResult(name,details)
-            if(id==0x7E0 || id==0x7E1) {
+            if((id==0x7E0 || id==0x7E1) && (details.startsWith("DTC:") || details.startsWith("Записей:"))) {
                 for((did,label) in listOf("1E1C" to "TFT","1E12" to "GEAR")) {
                     val raw=ask("22$did")
                     if(id==0x7E0) onResult("PCM $label? $did",pcmProbe(did,raw))
