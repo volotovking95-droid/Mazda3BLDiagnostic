@@ -12,6 +12,7 @@ internal class TripEngine(
     val storage: TripFiles, val clock:()->Long, val publish:(TripState)->Unit
 ) {
     private val review = TripReview()
+    var pauseMs=0L
     var count=0
     var drive=DriveLog()
     var lastGood=0L
@@ -218,6 +219,7 @@ internal class TripEngine(
             }
             publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
                 review.distance.takeIf { review.speedMs>0 },review.runningMs))
+            if(pauseMs>0 && !fastStart && !stop()) kotlinx.coroutines.delay(pauseMs)
             if(lost>=4) throw IOException("No PCM response")
             if(index%50==0 && storage.dir.usableSpace < 16000000) throw IllegalStateException("Недостаточно места")
         }

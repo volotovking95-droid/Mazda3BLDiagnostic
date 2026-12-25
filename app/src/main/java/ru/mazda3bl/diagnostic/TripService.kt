@@ -54,7 +54,9 @@ class TripService : Service() {
         var reason="Поездка завершена"
         try {
             val files=TripFiles(File(noBackupFilesDir,"road/trip_${System.currentTimeMillis()}"))
+            File(files.dir,"recording").writeText("open")
             val recorder=TripEngine(files,{clock()},{ state.value=it })
+            recorder.pauseMs=getSharedPreferences("road_tools",0).getInt("pause",0).coerceIn(0,400).toLong()
             engine=recorder
             val adapter=checkNotNull(getSystemService(BluetoothManager::class.java).adapter)
             val device=adapter.getRemoteDevice(address)
@@ -98,8 +100,9 @@ class TripService : Service() {
             val result = engine?.let { recorder ->
                 state.value=TripState(active=true,message="Подготовка ZIP…",count=n)
                 try {
-                    TripArchive.prepare(recorder.storage.dir,cacheDir)
-                    if(n>0) "ZIP готов" else "ZIP готов • проверьте соединение с ЭБУ"
+                    val archive=TripArchive.prepare(recorder.storage.dir,cacheDir)
+                    File(recorder.storage.dir,"recording").delete()
+                    if(n>0) "ZIP готов"+backupTrip(this@TripService,archive) else "ZIP готов • проверьте соединение с ЭБУ"
                 } catch (_:Exception) {
                     "Не удалось создать ZIP. Повторите в разделе «Сессии»."
                 }

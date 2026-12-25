@@ -138,14 +138,36 @@ internal fun RoadExports(message:String) {
             val label=java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date))
             HorizontalDivider()
             Text("Поездка • $label",style=MaterialTheme.typography.titleSmall)
+            var interrupted by remember(dir) { mutableStateOf(File(dir,"recording").exists()) }
+            if(interrupted) {
+                Text("Запись прервалась. Можно сохранить уцелевшие замеры.")
+                Button(enabled=!busy,onClick={
+                    busy=true
+                    scope.launch {
+                        try {
+                            notice=withContext(Dispatchers.IO) {
+                                val archive=TripArchive.prepare(dir,context.cacheDir)
+                                check(File(dir,"recording").delete())
+                                "Архив восстановлен"+backupTrip(context,archive)
+                            }
+                            interrupted=false
+                        } catch(e:Exception) { notice="Не удалось собрать архив. Исходные данные сохранены." }
+                        finally { busy=false }
+                    }
+                }) { Text("Завершить прерванную запись") }
+            }
             var summary by remember(dir) { mutableStateOf("Читаю данные…") }
             LaunchedEffect(dir) {
-                summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),TripReview.read(dir).report(),
+                summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),conditionReport(dir),
                         exchangeStats(File(dir,"elm.tsv")),
                         File(dir,"report.txt").useLines { rows -> rows.filter { it.contains("PCM TFT?") || it.contains("PCM GEAR?") || it.contains("Расход на участках") }.take(8).joinToString("\n") }
                     ).filter { it.isNotBlank() }.joinToString("\n") }.getOrDefault("Нет сводки") }
             }
             Text(summary,style=MaterialTheme.typography.bodySmall)
+            key(dir) {
+                ReplayControls(dir,summary)
+                CompareTrips(dir,trips)
+            }
             if (summary.contains("MIL или рост числа кодов")) {
                 TextButton(enabled=!busy,onClick={
                     selected=dir.name
@@ -174,6 +196,8 @@ internal fun RoadExports(message:String) {
             }) { Text("Сохранить ZIP") }
         }
     }
+    RoadTools()
+    Calibration()
     ServiceBook()
     AssistantActions()
 }

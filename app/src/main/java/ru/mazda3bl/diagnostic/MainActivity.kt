@@ -685,7 +685,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.15.1",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.16.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -1025,6 +1025,26 @@ private fun DiagnosticScreen(
         }
     }
     val road by TripService.state.collectAsState()
+    var autoAddress by remember { mutableStateOf(settings.getString("autoRoad",null)) }
+    var checkedLaunch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if(!checkedLaunch) {
+            checkedLaunch=true
+            val wanted=autoAddress
+            if(wanted!=null && !road.active && hasPermission() && !connected && !demoMode) {
+                val paired=runCatching { adapter?.bondedDevices?.firstOrNull { it.address==wanted } }.getOrNull()
+                if(paired!=null && activity?.isFinishing==false) {
+                    selected=paired
+                    startRoad()
+                }
+            }
+        }
+    }
+    val hot=if(road.active) (road.values["coolant"] ?: -40.0)>=warningTemp else connected && !demoMode && hotAlert
+    val low=if(road.active) (road.values["rpm"] ?: 0.0)>=500 && (road.values["ecuVoltage"] ?: 100.0)<warningVoltage else connected && !demoMode && lowAlert
+    VoiceWarning(listOfNotNull(if(hot) "Высокая температура охлаждающей жидкости" else null,
+        if(low) "Низкое напряжение" else null).joinToString(". "))
+    UpdateNotice(settings)
     if (road.active) {
         RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
         return
@@ -1074,14 +1094,14 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.15.1", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.16.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
                 }
             }
             item {
-                TabRow(selectedTabIndex = selectedTab) {
+                androidx.compose.material3.ScrollableTabRow(selectedTabIndex = selectedTab,edgePadding=0.dp) {
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
@@ -1103,6 +1123,7 @@ private fun DiagnosticScreen(
                         text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
+                    Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Состояние",fontSize=11.sp) })
                 }
             }
             if (selectedTab == 0) {
@@ -1206,6 +1227,8 @@ private fun DiagnosticScreen(
                         tank, { saveTank(it) },
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
+            } else if (selectedTab == 5) {
+                item { HealthReview(road.message) }
             } else if (selectedTab == 4) { 
                 item {
                     LaunchedEffect(road.message) {
@@ -1347,13 +1370,21 @@ private fun DiagnosticScreen(
                         HorizontalDivider()
                         Text("Сбор данных для диагностики",style=MaterialTheme.typography.titleMedium)
                         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                            Switch(checked=autoAddress!=null,enabled=autoAddress!=null || selected!=null,onCheckedChange={ enabled ->
+                                autoAddress=if(enabled) selected?.address else null
+                                settings.edit().putString("autoRoad",autoAddress).apply()
+                            })
+                            Text("Подключать выбранный ELM и начинать запись при открытии приложения")
+                        }
+                        UpdateSwitch(settings)
+                        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                             Switch(checked=recordOnConnect,enabled=!connecting,onCheckedChange={
                                 recordOnConnect=it
                                 settings.edit().putBoolean("recordOnConnect",it).apply()
                             })
                             Text("Записывать при подключении из приложения",modifier=Modifier.weight(1f))
                         }
-                        Text("Выберите адаптер. Запускайте на стоянке с работающим двигателем. Дождитесь записи до начала движения. Режим использует отдельное соединение вместо Live.",style=MaterialTheme.typography.bodySmall)
+                        Text("Выберите адаптер. Для записи запуска включите зажигание на стоянке. Дождитесь записи до начала движения. Режим использует отдельное соединение вместо Live.",style=MaterialTheme.typography.bodySmall)
                         if (!recordOnConnect || connected) {
                             Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connecting && !readingCodes && !discovering,onClick={startRoad()}) { Text("Начать запись поездки") }
                         }
