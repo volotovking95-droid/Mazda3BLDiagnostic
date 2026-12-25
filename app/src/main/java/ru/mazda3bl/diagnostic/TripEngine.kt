@@ -6,11 +6,12 @@ import kotlin.math.max
 
 internal data class TripState(val active:Boolean=false, val message:String="", val count:Int=0,
     val values:Map<String,Double> = emptyMap(), val gear:String?=null, val drive:DriveLog=DriveLog(),
-    val elapsed:Long=0, val ready:Boolean=false)
+    val elapsed:Long=0, val ready:Boolean=false, val pathKm:Double?=null, val motorMs:Long=0)
 
 internal class TripEngine(
     val storage: TripFiles, val clock:()->Long, val publish:(TripState)->Unit
 ) {
+    private val review = TripReview()
     var count=0
     var drive=DriveLog()
     var lastGood=0L
@@ -51,7 +52,14 @@ internal class TripEngine(
         for((cmd,positive) in listOf("03" to "43","07" to "47","0A" to "4A")) {
             val reply = ask(cmd)
             val codes=decodeDtcResponse(reply,positive)
-            event("OBD $cmd: "+codes.joinToString().ifEmpty { "коды не получены" })
+            val normalized = reply.trim().replace(" ","").uppercase()
+            val result = when {
+                codes.isNotEmpty() -> codes.joinToString()
+                normalized == positive+"00" -> "0 кодов"
+                normalized=="NODATA" || normalized.isEmpty() -> "нет ответа"
+                else -> "перечень не подтверждён"
+            }
+            event("OBD $cmd: $result")
         }
         val cause = decodeHexResponse(ask("020200"),"42","02")
         if(cause.size>=3 && cause[0]==0 && cause[1]+cause[2]>0) {
@@ -68,6 +76,9 @@ internal class TripEngine(
 
     suspend fun connected(exchange:suspend(String)->String, stop:()->Boolean) {
         connects++
+        offSince = null
+        review.disconnect()
+        val retry = OptionalPidRetry()
         event("Соединение №$connects")
         status("Инициализация ELM327…")
         drive=drive.copy(previous=null,history=emptyList())
@@ -114,9 +125,15 @@ internal class TripEngine(
             val start=clock()
             val fresh=mutableMapOf<String,Double>()
             for(pid in schedule.cycle(index)) {
-                if(pid=="A4" && misses>=3) continue
+                if ((pid=="A4" && misses>=3) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
                 val decoded=tripDecode(pid,b)
+                if (retry.observe(pid,decoded.isNotEmpty(),clock()))
+                    event("PID $pid • пауза на 60 с после повторных пропусков")
+                if (pid=="01") {
+                    current.remove("mil")
+                    current.remove("confirmedCount")
+                }
                 fresh.putAll(decoded)
                 tripPids[pid]?.let { current.remove(it) }
                 if(pid=="A4") {
@@ -126,19 +143,24 @@ internal class TripEngine(
                     direct?.let { fresh["gearEstimate"]=if(it=="≈R") -1.0 else it.removePrefix("≈").toDouble() }
                 }
             }
-            if(index%16==0) ask("ATRV").uppercase().removeSuffix("V").trim().toDoubleOrNull()?.let { fresh["adapterVoltage"]=it }
+            if(index%16==0) {
+                current.remove("adapterVoltage")
+                ask("ATRV").uppercase().removeSuffix("V").trim().toDoubleOrNull()
+                    ?.takeIf { it.isFinite() && it > 0 }?.let { fresh["adapterVoltage"]=it }
+            }
             index++
             val now=clock()
             val rpm=fresh["rpm"]
             val speed=fresh["speed"]
-            if(speed==null || speed==0.0 || now-directTime>2200) direct=null
-            if(direct==null) { current.remove("gearEstimate"); current.remove("gearRatio"); fresh.remove("gearEstimate"); fresh.remove("gearRatio") }
+            if(speed==null || speed==0.0 || rpm==null || rpm==0.0 || now-directTime>2200) direct=null
+            if(direct==null) { current.remove("gearEstimate"); current.remove("gearRatio"); fresh.remove("gearEstimate"); current.remove("gearStatusRaw"); current.remove("gearFlags") }
             val estimated=motion.update(rpm,speed,now)
             val gear=direct ?: estimated
             if(direct==null && estimated!=null) fresh["motionGear"]=estimated.drop(1).toDouble()
             current.remove("motionGear")
             if(gear!=previousGear) { event("Передача (${if(direct!=null) "A4" else "расчёт"}): ${gear ?: "—"}"); previousGear=gear }
             current.putAll(fresh)
+            if (direct == null) current.remove("gearRatio")
             fresh.keys.forEach { times[it]=now }
             current.keys.removeAll { key -> now-(times[key] ?: 0L) > when(key) { "rpm","speed","motionGear","gearEstimate","gearRatio" -> 2200L; "fuelRate","maf","fuelLoop" -> 5000L; else -> 60000L } }
             if (rpm==null || rpm==0.0) { current.remove("fuelRate"); current.remove("maf") }
@@ -146,9 +168,11 @@ internal class TripEngine(
             if ("maf" in fresh && current["fuelRate"]==null) MazdaBL.mafRate(maf)?.let { fresh["estimatedLph"]=it }
             drive=drive.sample(now,speed,rpm,current["fuelRate"],maf)
             fresh["cycleMs"]=(now-start).toDouble()
+            if(index==1) fresh["connection"]=connects.toDouble()
+            review.accept(now,fresh)
             storage.sample(now,fresh)
-            if(rpm!=null && speed!=null) {
-                count++
+            if(rpm!=null || speed!=null) {
+                if(rpm!=null && speed!=null) count++
                 lastGood=now
                 lost=0
             } else lost++
@@ -161,9 +185,11 @@ internal class TripEngine(
             val message=when {
                 ok && count>1 -> "Запись идёт"
                 lost>0 -> "Нет ответа ЭБУ"
+                !ok -> if (rpm==null) "Нет оборотов • скорость записывается" else "Нет скорости • обороты записываются"
                 else -> "Проверка данных…"
             }
-            publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1))
+            publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
+                review.distance.takeIf { review.speedMs>0 },review.runningMs))
             if(lost>=4) throw IOException("No PCM response")
             if(index%50==0 && storage.dir.usableSpace < 16000000) throw IllegalStateException("Недостаточно места")
         }
@@ -174,9 +200,10 @@ internal class TripEngine(
     }
     fun summary(reason:String) {
         event(reason)
-        event("Циклов с данными: $count • соединений: $connects • запросов: $total • нет данных: $empty • ошибок обмена: $failures")
+        event(review.report())
+        event("Полных циклов: $count • соединений: $connects • запросов: $total • нет данных: $empty • ошибок обмена: $failures")
         event("Максимум: $topSpeed км/ч, $highRpm об/мин")
         event("Учтено с парными измерениями скорости и расхода: %.3f км / %.3f л".format(drive.km,drive.liters))
-        event("Средний расход: " + (drive.average?.let { "%.2f л/100 км".format(it) } ?: "—") + if (drive.estimated) " (использовался MAF)" else "")
+        event("Расход на участках с парными данными: " + (drive.average?.let { "%.2f л/100 км".format(it) } ?: "—") + if (drive.estimated) " (использовался MAF)" else "")
     }
 }

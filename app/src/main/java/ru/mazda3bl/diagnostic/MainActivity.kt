@@ -685,7 +685,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.13.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.14.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -765,6 +765,28 @@ private fun DiagnosticScreen(
     }
 
     suspend fun clearStoredAndPendingDtcs(): String {
+        val session = socket ?: return "Нет связи с адаптером"
+        suspend fun parked(): Boolean {
+            val speedReply = command("010D")
+            val rpmReply = command("010C")
+            return socket === session && connected && !demoMode && stationaryReplies(speedReply,rpmReply)
+        }
+        if (!parked()) return "Сброс отменён. Нужны нулевая скорость и заглушённый двигатель при включённом зажигании."
+        collectCodes()
+        if (storedDtcs.isEmpty() && pendingDtcs.isEmpty()) return "Нет считанных кодов для сброса"
+        val snapshot = listOf(java.util.Date().toString(),
+            "Сохранённые • " + storedDtcs.joinToString().ifEmpty { "нет считанных" },
+            "Ожидающие • " + pendingDtcs.joinToString().ifEmpty { "нет считанных" },
+            "Постоянные • " + permanentDtcs.joinToString().ifEmpty { "нет считанных" },
+            freezeFrame).joinToString("\n")
+        withContext(Dispatchers.IO) {
+            val archive = java.io.File(context.noBackupFilesDir,"dtc-history")
+            check(archive.isDirectory || archive.mkdirs())
+            val file = java.io.File.createTempFile("dtc-", ".txt",archive)
+            file.writeText(snapshot)
+            check(file.readText()==snapshot)
+        }
+        if (!parked()) return "Сброс отменён. Условия изменились."
         val response = command("04")
         val positive = response.lineSequence().any { line ->
             Regex("(?:^|[^0-9A-F])44(?:$|[^0-9A-F])", RegexOption.IGNORE_CASE).containsMatchIn(line)
@@ -1052,7 +1074,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.13.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.14.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -1391,7 +1413,7 @@ private fun DiagnosticScreen(
                                     } catch (e: Exception) { dtcMessage = "Ошибка чтения DTC: ${e.message}" } }
                                 }
                             }, enabled = connected && !readingCodes && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Прочитать") }
-                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected && !readingCodes && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Сбросить") }
+                            OutlinedButton(onClick = { showClearDtcDialog = true }, enabled = connected && !demoMode && !readingCodes && !discovering && !connecting, modifier = Modifier.weight(1f)) { Text("Сбросить") }
                         }
                         if (storedDtcs.isNotEmpty()) {
                             Text("Сохранённые ошибки", style = MaterialTheme.typography.labelLarge)
@@ -1413,7 +1435,7 @@ private fun DiagnosticScreen(
                     AlertDialog(
                         onDismissRequest = { showClearDtcDialog = false },
                         title = { Text("Сбросить ошибки ЭБУ?") },
-                        text = { Text("Команда очистки удалит сохранённые диагностические коды и может сбросить данные стоп-кадра и готовности мониторов. Сначала запиши найденные ошибки.") },
+                        text = { Text("Команда очистки удалит сохранённые диагностические коды и может сбросить данные стоп-кадра и готовности мониторов. Заглушите двигатель и включите зажигание. Приложение сохранит считанные коды и стоп-кадр в истории поездок перед сбросом.") },
                         confirmButton = {
                             TextButton(onClick = {
                                 showClearDtcDialog = false

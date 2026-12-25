@@ -23,6 +23,8 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                 Text("Mazda 3 BL  •  Запись поездки",style=MaterialTheme.typography.titleLarge)
                 Text(state.message, color=if(state.ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
                 Text("Циклов с данными: ${state.count}  •  ${state.elapsed/60000} мин")
+                state.pathKm?.let { Text("Путь OBD • %.2f км".format(it)) }
+                if(state.motorMs>0) Text("Работа двигателя • %.1f мин".format(state.motorMs/60000.0))
                 if(state.message=="Подготовка ZIP…") LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if(state.ready) Text("Запись активна. Экран можно заблокировать.")
                 else Text("Дождитесь статуса «Запись идёт» до начала движения.")
@@ -70,6 +72,7 @@ internal fun RoadExports(message:String) {
     }
     if(message.isNotEmpty()) Text(message)
     AssistantActions()
+    ServiceBook()
     if(trips.isNotEmpty()) {
         Text("Поездки с ELM327",style=MaterialTheme.typography.titleMedium)
         for (dir in trips.take(if(more) trips.size else 1)) {
@@ -79,11 +82,11 @@ internal fun RoadExports(message:String) {
             Text("Поездка • $label",style=MaterialTheme.typography.titleSmall)
             var summary by remember(dir) { mutableStateOf("Читаю данные…") }
             LaunchedEffect(dir) {
-                summary=withContext(Dispatchers.IO) { runCatching { TripArchive.overview(dir) }.getOrDefault("Нет сводки") }
+                summary=withContext(Dispatchers.IO) { runCatching { TripArchive.overview(dir) + "\n" + TripReview.read(dir).report() }.getOrDefault("Нет сводки") }
             }
             Text(summary,style=MaterialTheme.typography.bodySmall)
             var show by remember(dir) { mutableStateOf(false) }
-            TextButton(onClick={show=!show}) { Text(if(show) "Скрыть графики" else "Напряжение и температура • графики") }
+            TextButton(onClick={show=!show}) { Text(if(show) "Скрыть графики" else "Графики поездки") }
             if(show) TripPlots(dir)
             Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
                 scope.launch {
@@ -145,6 +148,10 @@ private fun AssistantActions() {
 }
 
 
+private val plotLabels = linkedMapOf("ecuVoltage" to "ЭБУ, В","coolant" to "ОЖ, °C",
+    "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
+    "fuelRate" to "Расход ЭБУ, л/ч", "estimatedLph" to "Расчёт по MAF, л/ч")
+
 @Composable
 private fun TripPlots(dir:File) {
     var data by remember(dir) { mutableStateOf<Map<String,List<Pair<Long,Double>>>?>(null) }
@@ -154,7 +161,7 @@ private fun TripPlots(dir:File) {
                 val series=mutableMapOf<String,MutableList<Pair<Long,Double>>>()
                 File(dir,"samples.csv").forEachLine { row ->
                     val f=row.split(',',limit=4)
-                    if(f.size==4 && f[2] in listOf("ecuVoltage","coolant")) {
+                    if(f.size==4 && f[2] in plotLabels) {
                         val t=f[1].toLongOrNull() ?: return@forEachLine
                         val v=f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEachLine
                         series.getOrPut(f[2]) { mutableListOf() }.add(t to v)
@@ -166,9 +173,9 @@ private fun TripPlots(dir:File) {
     }
     val plots=data
     if(plots==null) { Text("Загрузка…"); return }
-    for((key,title) in listOf("ecuVoltage" to "ЭБУ, В","coolant" to "ОЖ, °C")) {
+    for((key,title) in plotLabels) {
         val points=plots[key].orEmpty()
-        if(points.isEmpty()) { Text("$title • нет данных"); continue }
+        if(points.isEmpty()) continue
         val low=points.minOf { it.second }
         val high=points.maxOf { it.second }
         val end=points.last().first.coerceAtLeast(1L)

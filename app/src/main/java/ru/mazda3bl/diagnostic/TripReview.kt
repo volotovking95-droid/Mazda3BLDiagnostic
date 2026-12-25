@@ -1,0 +1,161 @@
+package ru.mazda3bl.diagnostic
+
+import java.io.File
+
+/** Integrate independent streams only between closely spaced observations. */
+internal class TripReview {
+    private var speedTime = -1L
+    private var engineTime = -1L
+    private var speed = 0.0
+    private var running = false
+    private var stoppedRunning = false
+    private var idleTime = -1L
+    private var previousZero = false
+    var distance = 0.0
+        private set
+    var speedMs = 0L
+        private set
+    var runningMs = 0L
+        private set
+    var idleMs = 0L
+        private set
+    var skippedMs = 0L
+        private set
+    private var cycles = 0
+    private var partial = 0
+    private var starts = 0
+    private var voltageMin: Double? = null
+    private var firstTemp: Double? = null
+    private var endTemp: Double? = null
+    private var loopTime = -1L
+    private var closed = false
+    private val trims = mutableMapOf<String, Mean>()
+    private class Mean {
+        var sum = 0.0
+        var n = 0
+        fun add(x: Double) { sum += x; n++ }
+    }
+
+    fun disconnect() {
+        speedTime = -1
+        engineTime = -1
+        idleTime = -1
+        loopTime = -1
+        closed = false
+        previousZero = false
+    }
+
+    fun accept(t: Long, values: Map<String,Double>) {
+        if (t < 0) return
+        val s = values["speed"]?.takeIf { it in 0.0..255.0 }
+        val rpm = values["rpm"]?.takeIf { it in 0.0..16383.75 }
+        if ("cycleMs" in values) {
+            cycles++
+            if (s == null || rpm == null) partial++
+        }
+        if (s != null && t > speedTime) {
+            val dt = t - speedTime
+            if (speedTime >= 0) {
+                if (dt <= 2000) {
+                    distance += (speed + s) * dt / 7200000.0
+                    speedMs += dt
+                } else skippedMs += dt
+            }
+            speedTime = t
+            speed = s
+        }
+        if (rpm != null && t > engineTime) {
+            val on = rpm >= 500
+            if (engineTime >= 0 && t-engineTime <= 2000) {
+                if (running && on) runningMs += t-engineTime
+                if (previousZero && on) starts++
+            } else previousZero = false
+            if (on || rpm == 0.0) previousZero = !on
+            running = on
+            engineTime = t
+            val idle = on && s == 0.0
+            if (idle && stoppedRunning && idleTime >= 0 && t-idleTime in 1L..2000L)
+                idleMs += t-idleTime
+            idleTime = t
+            stoppedRunning = idle
+        }
+        values["coolant"]?.takeIf { it in -40.0..215.0 }?.let {
+            if (firstTemp == null) firstTemp = it
+            endTemp = it
+        }
+        values["ecuVoltage"]?.takeIf { it.isFinite() && it > 0 }?.let {
+            voltageMin = minOf(voltageMin ?: it, it)
+        }
+        values["fuelLoop"]?.let { loopTime = t; closed = it == 2.0 }
+        if (closed && t-loopTime in 0L..5000L) {
+            for (key in listOf("stft","ltft")) values[key]?.takeIf { it in -100.0..100.0 }?.let {
+                trims.getOrPut(key) { Mean() }.add(it)
+            }
+        }
+    }
+
+    fun report() = buildList<String> {
+        if (speedMs > 0) {
+            add("По скорости OBD • %.2f км за %.1f мин".format(distance,speedMs/60000.0))
+            add("Средняя скорость с остановками • %.1f км/ч".format(distance*3600000/speedMs))
+        } else add("Для расчёта пути недостаточно измерений скорости")
+        if (skippedMs > 0) add("Пропущено по скорости • %.1f с".format(skippedMs/1000.0))
+        if (runningMs > 0) {
+            add("Работа двигателя ≈ %.3f ч".format(runningMs/3600000.0))
+            if (speedMs > 0) add("Из них на месте не менее %.1f мин".format(idleMs/60000.0))
+        }
+        add(if (starts > 0) "Переходов от 0 до 500 об/мин и выше • $starts" else "Момент запуска не зафиксирован")
+        firstTemp?.let { add("ОЖ в начале и конце • ${it.toInt()} → ${endTemp?.toInt()} °C") }
+        voltageMin?.let { add("Минимум по ЭБУ • %.2f В за запись".format(it)) }
+        for ((key,stat) in trims) add("${key.uppercase()} в замкнутом контуре • %+.2f%% (%d замеров)".format(stat.sum/stat.n,stat.n))
+        if (cycles > 0) add("Неполных циклов скорости и оборотов • $partial из $cycles")
+    }.joinToString("\n")
+
+    companion object {
+        fun read(dir: File): TripReview {
+            val review = TripReview()
+            val frame = mutableMapOf<String,Double>()
+            var time = -1L
+            File(dir,"samples.csv").forEachLine { row ->
+                val f = row.split(',',limit=4)
+                if (f.size != 4) return@forEachLine
+                val t = f[1].toLongOrNull() ?: return@forEachLine
+                val v = f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEachLine
+                if (t < time || t < 0) return@forEachLine
+                if (t != time) {
+                    review.accept(time,frame)
+                    frame.clear()
+                    time = t
+                }
+                if (f[2] == "connection") review.disconnect()
+                frame[f[2]] = v
+            }
+            review.accept(time,frame)
+            return review
+        }
+    }
+}
+
+internal class OptionalPidRetry {
+    private val misses = mutableMapOf<String,Int>()
+    private val retry = mutableMapOf<String,Long>()
+    fun allowed(pid: String, now: Long) = now >= (retry[pid] ?: 0L)
+    fun observe(pid: String, valid: Boolean, now: Long): Boolean {
+        if (pid == "0C" || pid == "0D" || pid == "A4") return false
+        if (valid) {
+            retry.remove(pid)
+            misses.remove(pid)
+            return false
+        }
+        val n = (misses[pid] ?: 0) + 1
+        misses[pid] = n
+        if (n < 3) return false
+        retry[pid] = now + 60000L
+        return true
+    }
+}
+
+internal fun stationaryReplies(speed: String, rpm: String): Boolean {
+    fun clean(s: String) = s.trim().replace(" ","").uppercase()
+    return clean(speed) == "410D00" && clean(rpm) == "410C0000"
+}
