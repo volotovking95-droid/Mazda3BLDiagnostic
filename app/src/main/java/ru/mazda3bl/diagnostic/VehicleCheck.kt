@@ -92,9 +92,7 @@ internal suspend fun scanModules(ask: suspend (String)->String, onResult: (Strin
             onResult(name,details)
             if(id==0x7E0 && details.startsWith("DTC:")) {
                 for((did,label) in listOf("1E1C" to "TFT","1E12" to "GEAR")) {
-                    val payload=modulePayload(ask("22$did"),id)
-                    val value=payload?.takeIf { it.startsWith("62$did") && it.length>=8 }?.drop(6)
-                    onResult("PCM $label? $did",value?.let { "сырой ответ $it • назначение не проверено" } ?: "нет данных")
+                    onResult("PCM $label? $did",pcmProbe(did,ask("22$did")))
                 }
             }
         }

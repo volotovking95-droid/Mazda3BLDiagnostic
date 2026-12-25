@@ -56,6 +56,19 @@ internal fun RoadExports(message:String) {
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    val events = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val dir=trips.find { it.name==selected }
+        if(uri!=null && dir!=null) scope.launch {
+            busy=true
+            try {
+                val n=withContext(Dispatchers.IO) {
+                    checkNotNull(context.contentResolver.openOutputStream(uri,"wt")).use { eventCsv(dir,it) }
+                }
+                notice="Сохранено событий • $n"
+            } catch(e:Exception) { notice="Не удалось сохранить события" }
+            finally { busy=false }
+        }
+    }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { target ->
         val file=trips.find { it.name==selected }
         if(file!=null && target!=null) scope.launch {
@@ -82,9 +95,18 @@ internal fun RoadExports(message:String) {
             Text("Поездка • $label",style=MaterialTheme.typography.titleSmall)
             var summary by remember(dir) { mutableStateOf("Читаю данные…") }
             LaunchedEffect(dir) {
-                summary=withContext(Dispatchers.IO) { runCatching { TripArchive.overview(dir) + "\n" + TripReview.read(dir).report() }.getOrDefault("Нет сводки") }
+                summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),TripReview.read(dir).report(),
+                        exchangeStats(File(dir,"elm.tsv")),
+                        File(dir,"report.txt").useLines { rows -> rows.filter { it.contains("PCM TFT?") || it.contains("PCM GEAR?") || it.contains("Расход на участках") }.take(8).joinToString("\n") }
+                    ).filter { it.isNotBlank() }.joinToString("\n") }.getOrDefault("Нет сводки") }
             }
             Text(summary,style=MaterialTheme.typography.bodySmall)
+            if (summary.contains("MIL или рост числа кодов")) {
+                TextButton(enabled=!busy,onClick={
+                    selected=dir.name
+                    events.launch("Mazda-events-$date.csv")
+                }) { Text("Сохранить CSV • 60 с до и 30 с после события") }
+            }
             var show by remember(dir) { mutableStateOf(false) }
             TextButton(onClick={show=!show}) { Text(if(show) "Скрыть графики" else "Графики поездки") }
             if(show) TripPlots(dir)
@@ -149,7 +171,7 @@ private fun AssistantActions() {
 
 
 private val plotLabels = linkedMapOf("ecuVoltage" to "ЭБУ, В","coolant" to "ОЖ, °C",
-    "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
+    "rpm" to "Обороты, об/мин", "speed" to "Скорость, км/ч", "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
     "fuelRate" to "Расход ЭБУ, л/ч", "estimatedLph" to "Расчёт по MAF, л/ч")
 
 @Composable
@@ -167,7 +189,7 @@ private fun TripPlots(dir:File) {
                         series.getOrPut(f[2]) { mutableListOf() }.add(t to v)
                     }
                 }
-                series.toMap()
+                series.mapValues { (_,points) -> thinPlot(points) }
             }.getOrElse { emptyMap() }
         }
     }
@@ -187,7 +209,7 @@ private fun TripPlots(dir:File) {
             for((t,v) in points) {
                 val p=androidx.compose.ui.geometry.Offset(size.width*t/end,
                     size.height*(0.5-0.9*(v-(low+high)/2)/(high-low).coerceAtLeast(0.1)).toFloat())
-                if(t-time in 1L..15000L) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
+                if(t-time in 1L..(if(key=="rpm" || key=="speed") 2000L else 15000L)) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
                 drawCircle(ink,1.3.dp.toPx(),p)
                 prev=p
                 time=t

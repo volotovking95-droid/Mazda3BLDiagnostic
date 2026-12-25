@@ -685,7 +685,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.14.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.15.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -1074,7 +1074,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.14.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.15.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }

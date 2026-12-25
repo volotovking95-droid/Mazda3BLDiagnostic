@@ -18,6 +18,7 @@ internal class TripEngine(
     var hadRpm=false
     var offSince:Long?=null
     private var initialDone=false
+    private var deferredScan=false
     private var highRpm=0.0
     private var topSpeed=0.0
     private var empty=0
@@ -108,8 +109,13 @@ internal class TripEngine(
         event("PID: "+supported.sorted().joinToString(" "){ "%02X".format(it) })
         if(!initialDone && !stop()) {
             initialDone=true
-            event("До поездки")
-            diagnostics({ask(it)},true)
+            val first = tripDecode("0C",decodeHexResponse(ask("010C"),"41","0C"))["rpm"]
+            deferredScan = first == null || first < 500
+            if (deferredScan) event("Приоритет запуска • опрос блоков отложен до остановки")
+            else {
+                event("До поездки")
+                diagnostics({ask(it)},true)
+            }
         }
         status("Ожидание данных двигателя")
         var index=0
@@ -121,10 +127,21 @@ internal class TripEngine(
         var direct:String?=null
         var directTime=0L
         var misses=0
+        val startAt=clock()
+        var fastStart=deferredScan && !hadRpm
+        var settled=0
         while(!stop()) {
             val start=clock()
             val fresh=mutableMapOf<String,Double>()
-            for(pid in schedule.cycle(index)) {
+            if (clock()-startAt>90000L) fastStart=false
+            val cycle = if (fastStart) buildList {
+                add("0C")
+                add("0D")
+                if (0x42 in supported) add("42")
+                if (index%8==0 && 5 in supported) add("05")
+                if (index%8==1 && 15 in supported) add("0F")
+            } else schedule.cycle(index)
+            for(pid in cycle) {
                 if ((pid=="A4" && misses>=3) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
                 val decoded=tripDecode(pid,b)
@@ -143,7 +160,7 @@ internal class TripEngine(
                     direct?.let { fresh["gearEstimate"]=if(it=="≈R") -1.0 else it.removePrefix("≈").toDouble() }
                 }
             }
-            if(index%16==0) {
+            if(index%16==0 || (fastStart && 0x42 !in supported && index%2==0)) {
                 current.remove("adapterVoltage")
                 ask("ATRV").uppercase().removeSuffix("V").trim().toDoubleOrNull()
                     ?.takeIf { it.isFinite() && it > 0 }?.let { fresh["adapterVoltage"]=it }
@@ -169,20 +186,27 @@ internal class TripEngine(
             drive=drive.sample(now,speed,rpm,current["fuelRate"],maf)
             fresh["cycleMs"]=(now-start).toDouble()
             if(index==1) fresh["connection"]=connects.toDouble()
+            val previousStarts = review.insights.start.captured
             review.accept(now,fresh)
+            if (review.insights.start.captured>previousStarts) event(review.insights.start.latest.orEmpty())
+            if (fastStart) {
+                settled=if (rpm!=null && rpm>=500) settled+1 else 0
+                if (settled>=3 || (speed ?: 0.0)>0) fastStart=false
+            }
             storage.sample(now,fresh)
             if(rpm!=null || speed!=null) {
                 if(rpm!=null && speed!=null) count++
                 lastGood=now
                 lost=0
             } else lost++
-            if(rpm!=null && rpm>0.0) { hadRpm=true; highRpm=max(highRpm,rpm) }
+            if(rpm!=null && rpm>=500.0) { hadRpm=true; highRpm=max(highRpm,rpm) }
             if(speed!=null) topSpeed=max(topSpeed,speed)
             if(hadRpm && rpm==0.0 && speed==0.0) {
                 if(offSince==null) offSince=now
             } else offSince=null
             val ok=rpm!=null && speed!=null
             val message=when {
+                fastStart && ok && rpm==0.0 -> "Запись идёт • можно запускать двигатель"
                 ok && count>1 -> "Запись идёт"
                 lost>0 -> "Нет ответа ЭБУ"
                 !ok -> if (rpm==null) "Нет оборотов • скорость записывается" else "Нет скорости • обороты записываются"
@@ -195,7 +219,7 @@ internal class TripEngine(
         }
         if (count>0 && current["speed"]==0.0 && (current["rpm"] ?: 0.0)>0) {
             event("После поездки")
-            diagnostics({ask(it)},false)
+            diagnostics({ask(it)},deferredScan)
         }
     }
     fun summary(reason:String) {

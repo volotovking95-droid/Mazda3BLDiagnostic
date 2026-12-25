@@ -7,6 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
 import java.io.File
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 
 @Composable
@@ -29,6 +33,56 @@ internal fun ServiceBook() {
     var revision by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     val book = File(root,"maintenance.tsv")
+    val saveBook = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri!=null && !busy) scope.launch {
+            busy=true
+            try {
+                withContext(Dispatchers.IO) {
+                    check(book.isFile && book.length()>0)
+                    checkNotNull(context.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { writer ->
+                        writer.write(BOOK_HEADER+"\n")
+                        book.bufferedReader().use { it.copyTo(writer) }
+                    }
+                }
+                message="Копия журнала ТО сохранена"
+            } catch(e:Exception) { message="Не удалось сохранить копию. Проверьте записи и место на устройстве." }
+            finally { busy=false }
+        }
+    }
+    val importBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri!=null && !busy) scope.launch {
+            busy=true
+            try {
+                val count=withContext(Dispatchers.IO) {
+                    val bytes=checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                        val buffer=java.io.ByteArrayOutputStream()
+                        val block=ByteArray(8192)
+                        while(true) {
+                            val size=input.read(block)
+                            if(size<0) break
+                            require(buffer.size()+size<=2_000_000)
+                            buffer.write(block,0,size)
+                        }
+                        buffer.toByteArray()
+                    }
+                    val rows=bookRows(bytes.toString(Charsets.UTF_8))
+                    val existing=if(book.exists()) book.readLines() else emptyList()
+                    val added=newBookRows(existing,rows)
+                    if(added.isNotEmpty()) {
+                        val temp=File.createTempFile("maintenance",".tmp",root)
+                        try {
+                            temp.writeText((existing+added).joinToString("\n",postfix="\n"))
+                            Files.move(temp.toPath(),book.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+                        } finally { temp.delete() }
+                    }
+                    added.size
+                }
+                message="Добавлено записей • $count"
+                revision++
+            } catch(e:Exception) { message="Импорт отменён. Нужна копия журнала ТО до 2 МБ." }
+            finally { busy=false }
+        }
+    }
     LaunchedEffect(revision) {
         entries = withContext(Dispatchers.IO) {
             runCatching {
@@ -39,7 +93,9 @@ internal fun ServiceBook() {
             }.getOrDefault("Ошибка чтения журнала")
         }
     }
-    Text("Записи хранятся на телефоне до удаления приложения. Интервал задаёте вы.")
+    Text("Копия включает только работы и расходы. При импорте точные повторы пропускаются.")
+    TextButton(enabled=!busy,onClick={saveBook.launch("Mazda-TO-${LocalDate.now()}.txt")}) { Text("Сохранить копию ТО") }
+    TextButton(enabled=!busy,onClick={importBook.launch(arrayOf("*/*"))}) { Text("Добавить записи из копии") }
     OutlinedTextField(date,{date=it},label={Text("Дата ГГГГ-ММ-ДД")},singleLine=true)
     OutlinedTextField(description,{description=it.take(180)},label={Text("Работа и расходники")},singleLine=true)
     OutlinedTextField(km,{km=it},label={Text("Пробег, км")},singleLine=true)

@@ -10,7 +10,6 @@ internal class TripReview {
     private var running = false
     private var stoppedRunning = false
     private var idleTime = -1L
-    private var previousZero = false
     var distance = 0.0
         private set
     var speedMs = 0L
@@ -23,7 +22,7 @@ internal class TripReview {
         private set
     private var cycles = 0
     private var partial = 0
-    private var starts = 0
+    val insights = RoadInsights()
     private var voltageMin: Double? = null
     private var firstTemp: Double? = null
     private var endTemp: Double? = null
@@ -37,16 +36,17 @@ internal class TripReview {
     }
 
     fun disconnect() {
+        insights.disconnect()
         speedTime = -1
         engineTime = -1
         idleTime = -1
         loopTime = -1
         closed = false
-        previousZero = false
     }
 
     fun accept(t: Long, values: Map<String,Double>) {
         if (t < 0) return
+        insights.observe(t,values)
         val s = values["speed"]?.takeIf { it in 0.0..255.0 }
         val rpm = values["rpm"]?.takeIf { it in 0.0..16383.75 }
         if ("cycleMs" in values) {
@@ -68,9 +68,8 @@ internal class TripReview {
             val on = rpm >= 500
             if (engineTime >= 0 && t-engineTime <= 2000) {
                 if (running && on) runningMs += t-engineTime
-                if (previousZero && on) starts++
-            } else previousZero = false
-            if (on || rpm == 0.0) previousZero = !on
+                
+            }
             running = on
             engineTime = t
             val idle = on && s == 0.0
@@ -104,7 +103,8 @@ internal class TripReview {
             add("Работа двигателя ≈ %.3f ч".format(runningMs/3600000.0))
             if (speedMs > 0) add("Из них на месте не менее %.1f мин".format(idleMs/60000.0))
         }
-        add(if (starts > 0) "Переходов от 0 до 500 об/мин и выше • $starts" else "Момент запуска не зафиксирован")
+        add(if (insights.start.captured > 0) "Зафиксировано запусков на месте • ${insights.start.captured}" else "Момент запуска не зафиксирован")
+        addAll(insights.lines())
         firstTemp?.let { add("ОЖ в начале и конце • ${it.toInt()} → ${endTemp?.toInt()} °C") }
         voltageMin?.let { add("Минимум по ЭБУ • %.2f В за запись".format(it)) }
         for ((key,stat) in trims) add("${key.uppercase()} в замкнутом контуре • %+.2f%% (%d замеров)".format(stat.sum/stat.n,stat.n))
