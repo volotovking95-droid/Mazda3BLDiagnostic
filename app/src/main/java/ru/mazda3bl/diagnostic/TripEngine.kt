@@ -129,6 +129,7 @@ internal class TripEngine(
         var misses=0
         val startAt=clock()
         var fastStart=deferredScan && !hadRpm
+        var voltageMisses=0
         var settled=0
         while(!stop()) {
             val start=clock()
@@ -137,7 +138,7 @@ internal class TripEngine(
             val cycle = if (fastStart) buildList {
                 add("0C")
                 add("0D")
-                if (0x42 in supported) add("42")
+                if (0x42 in supported && voltageMisses<3) add("42")
                 if (index%8==0 && 5 in supported) add("05")
                 if (index%8==1 && 15 in supported) add("0F")
             } else schedule.cycle(index)
@@ -160,7 +161,10 @@ internal class TripEngine(
                     direct?.let { fresh["gearEstimate"]=if(it=="≈R") -1.0 else it.removePrefix("≈").toDouble() }
                 }
             }
-            if(index%16==0 || (fastStart && 0x42 !in supported && index%2==0)) {
+            if (fastStart && "42" in cycle) {
+                voltageMisses = if ((fresh["ecuVoltage"] ?: 0.0)>0) 0 else voltageMisses+1
+            }
+            if(index%16==0 || (fastStart && (0x42 !in supported || voltageMisses>=3) && index%2==0)) {
                 current.remove("adapterVoltage")
                 ask("ATRV").uppercase().removeSuffix("V").trim().toDoubleOrNull()
                     ?.takeIf { it.isFinite() && it > 0 }?.let { fresh["adapterVoltage"]=it }
@@ -206,7 +210,7 @@ internal class TripEngine(
             } else offSince=null
             val ok=rpm!=null && speed!=null
             val message=when {
-                fastStart && ok && rpm==0.0 -> "Запись идёт • можно запускать двигатель"
+                fastStart && ok && rpm==0.0 && speed==0.0 -> "Запись идёт • ожидание запуска"
                 ok && count>1 -> "Запись идёт"
                 lost>0 -> "Нет ответа ЭБУ"
                 !ok -> if (rpm==null) "Нет оборотов • скорость записывается" else "Нет скорости • обороты записываются"
