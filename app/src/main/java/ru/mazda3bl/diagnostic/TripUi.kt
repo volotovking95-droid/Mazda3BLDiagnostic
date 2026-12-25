@@ -51,11 +51,41 @@ internal fun RoadExports(message:String) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val root=remember { File(context.noBackupFilesDir,"road") }
-    val trips=remember(message) { TripFiles.list(root) }
+    var revision by remember { mutableIntStateOf(0) }
+    var trips by remember { mutableStateOf<List<File>>(emptyList()) }
+    var backups by remember { mutableStateOf<List<File>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var focus by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(message,revision) {
+        val found=withContext(Dispatchers.IO) {
+            TripFiles.list(root) to TripRestore.backups(root,context.cacheDir)
+        }
+        trips=found.first
+        backups=found.second
+        loaded=true
+    }
     var selected by rememberSaveable { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    fun restore(label:String?, open:()->java.io.InputStream) {
+        if(busy) return
+        busy=true
+        notice="Проверяю архив…"
+        scope.launch {
+            try {
+                val result=withContext(Dispatchers.IO) { open().use { TripRestore.restore(root,it,label) } }
+                focus=result.dir.name
+                notice=if(result.added) "Поездка восстановлена и показана первой" else "Эта поездка уже есть. Она показана первой."
+                revision++
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { notice="Не удалось прочитать поездку. Выберите ZIP из приложения с отчётом, CSV и журналом ELM. Старые записи сохранены." }
+            finally { busy=false }
+        }
+    }
+    val pickTrip=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) restore(null) { checkNotNull(context.contentResolver.openInputStream(uri)) }
+    }
     val events = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val dir=trips.find { it.name==selected }
         if(uri!=null && dir!=null) scope.launch {
@@ -84,13 +114,28 @@ internal fun RoadExports(message:String) {
         }
     }
     if(message.isNotEmpty()) Text(message)
-    AssistantActions()
-    ServiceBook()
+    Text("История поездок ELM327 • ${trips.size}",style=MaterialTheme.typography.titleMedium)
+    if (!loaded) Text("Ищу поездки…")
+    else if (trips.isEmpty()) Text("В папке поездок нет записей. Сессии CSV перечислены отдельно ниже.")
+    Button(enabled=!busy,onClick={pickTrip.launch(arrayOf("*/*"))}) { Text("Восстановить поездку из ZIP") }
+    TextButton(enabled=!busy,onClick={focus="";revision++}) { Text("Обновить список и найти копии") }
+    for (archive in backups) {
+        TextButton(enabled=!busy,onClick={restore(archive.name) { archive.inputStream() }}) {
+            Text("Восстановить копию • "+archive.name)
+        }
+    }
+    if(notice.isNotEmpty()) Text(notice)
     if(trips.isNotEmpty()) {
-        Text("Поездки с ELM327",style=MaterialTheme.typography.titleMedium)
-        for (dir in trips.take(if(more) trips.size else 1)) {
+        val ordered = trips.sortedByDescending { it.name==focus }
+        if(trips.size>1) TextButton(onClick={more=!more}) { Text(if(more) "Свернуть список" else "Все поездки (${trips.size})") }
+        if (more) for (entry in trips) {
+            val stamp = entry.name.removePrefix("trip_").toLongOrNull() ?: continue
+            val dateLabel=java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(stamp))
+            TextButton(onClick={focus=entry.name;more=false}) { Text("Открыть • $dateLabel") }
+        }
+        for (dir in ordered.take(1)) {
             val date=dir.name.removePrefix("trip_").toLongOrNull() ?: continue
-            val label=java.text.SimpleDateFormat("dd.MM HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date))
+            val label=java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date))
             HorizontalDivider()
             Text("Поездка • $label",style=MaterialTheme.typography.titleSmall)
             var summary by remember(dir) { mutableStateOf("Читаю данные…") }
@@ -128,9 +173,9 @@ internal fun RoadExports(message:String) {
                 export.launch("Mazda-${dir.name}.zip")
             }) { Text("Сохранить ZIP") }
         }
-        if(trips.size>1) TextButton(onClick={more=!more}) { Text(if(more) "Свернуть" else "Предыдущие поездки") }
-        if(notice.isNotEmpty()) Text(notice)
     }
+    ServiceBook()
+    AssistantActions()
 }
 
 class TripFileProvider : androidx.core.content.FileProvider()
