@@ -9,6 +9,9 @@ internal class StartWindow {
     private var rise = -1L
     private var before: Double? = null
     private var low: Double? = null
+    private var adapterBefore: Double? = null
+    private var adapterTime = -1L
+    private var adapterLow: Double? = null
     private var samples = 0
     var captured = 0
         private set
@@ -21,6 +24,9 @@ internal class StartWindow {
         rise = -1
         before = null
         low = null
+        adapterBefore = null
+        adapterLow = null
+        adapterTime = -1L
         samples = 0
     }
 
@@ -30,7 +36,13 @@ internal class StartWindow {
         previous = t
         if (v["speed"] != 0.0 || !rpm.isFinite() || rpm < 0) { reset(); return }
         val voltage = v["ecuVoltage"]?.takeIf { it.isFinite() && it > 0 }
+        val adapter = v["adapterVoltage"]?.takeIf { it.isFinite() && it > 0 }
         if (rpm == 0.0) {
+            if (adapter != null) {
+                adapterBefore = adapter
+                adapterTime = t
+            } else if (t-adapterTime > 1500) adapterBefore = null
+            adapterLow = null
             zero = t
             before = voltage
             rise = -1
@@ -39,6 +51,7 @@ internal class StartWindow {
             return
         }
         if (zero < 0 || t-zero > 30000) { reset(); return }
+        if (adapter != null) adapterLow = minOf(adapterLow ?: adapter,adapter)
         if (voltage != null) {
             samples++
             low = minOf(low ?: voltage,voltage)
@@ -48,7 +61,9 @@ internal class StartWindow {
         captured++
         latest = buildList<String> {
             add("Запуск • от последнего нуля до ≥500 об/мин ≈ %.2f с".format((rise-zero)/1000.0))
-            before?.let { add("До запуска %.2f В".format(it)) }
+            before?.let { add("До запуска по ЭБУ %.2f В".format(it)) }
+            adapterBefore?.let { add("До запуска по ELM %.2f В".format(it)) }
+            adapterLow?.let { add("Минимум по ELM в окне запуска %.2f В".format(it)) }
             low?.let { add("Минимум ЭБУ в окне запуска %.2f В ($samples зам.)".format(it)) }
             add("ELM может пропустить просадку напряжения")
         }.joinToString("\n")

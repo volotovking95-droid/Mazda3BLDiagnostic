@@ -170,7 +170,7 @@ private fun AssistantActions() {
 }
 
 
-private val plotLabels = linkedMapOf("ecuVoltage" to "ЭБУ, В","coolant" to "ОЖ, °C",
+private val plotLabels = linkedMapOf("ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
     "rpm" to "Обороты, об/мин", "speed" to "Скорость, км/ч", "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
     "fuelRate" to "Расход ЭБУ, л/ч", "estimatedLph" to "Расчёт по MAF, л/ч")
 
@@ -195,12 +195,12 @@ private fun TripPlots(dir:File) {
     }
     val plots=data
     if(plots==null) { Text("Загрузка…"); return }
+    val end=plots.values.maxOfOrNull { it.lastOrNull()?.first ?: 0L }?.coerceAtLeast(1L) ?: 1L
     for((key,title) in plotLabels) {
         val points=plots[key].orEmpty()
         if(points.isEmpty()) continue
         val low=points.minOf { it.second }
         val high=points.maxOf { it.second }
-        val end=points.last().first.coerceAtLeast(1L)
         val ink=if(key=="coolant") MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
         Text("$title • мин. %.2f   макс. %.2f".format(low,high))
         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(104.dp)) {

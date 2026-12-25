@@ -22,6 +22,18 @@ class SessionInsightsTest {
         assertEquals(1,window.captured)
     }
 
+    @Test fun adapterAndEcuRemainSeparate() {
+        val window=StartWindow()
+        window.sample(0,sample(0)+("adapterVoltage" to 12.4))
+        window.sample(300,sample(180)+("adapterVoltage" to 10.1))
+        window.sample(600,sample(1200))
+        window.sample(900,sample(1050))
+        val report=window.latest.orEmpty().replace(',','.')
+        assertTrue(report.contains("10.10 В"))
+        assertTrue(report.contains("12.20 В"))
+        assertTrue(report.contains("12.40 В"))
+    }
+
     @Test fun noSyntheticRestart() {
         val r=TripReview()
         r.accept(0,sample(0))
