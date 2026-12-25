@@ -49,6 +49,8 @@ internal fun udsDetails(raw: String, id: Int, expected: Int, sae: Boolean): List
         val code = if (sae) "$kind${entry.first().digitToInt(16) and 3}${entry.substring(1,4)}-${entry.substring(4,6)}"
                    else "0x" + entry.take(6)
         val tags = listOfNotNull(if(status and 1 != 0) "тест не пройден" else null,
+            if(status and 2 != 0) "сбой в этом цикле" else null,
+            if(status and 32 != 0) "сбой после сброса" else null,
             if(status and 4 != 0) "ожидающий" else null, if(status and 8 != 0) "подтверждён" else null,
             if(status and 128 != 0) "запрошен индикатор" else null)
         result += "$code [${entry.takeLast(2)}] " + tags.joinToString(", ")
@@ -65,7 +67,11 @@ internal suspend fun readModuleDetails(id: Int, ask: suspend (String)->String): 
     val sae = info?.takeIf { it.startsWith("5901") && it.length>=12 }?.substring(6,8)?.let { it == "00" || it == "04" } == true
     if (count > 255) return "$countText • список слишком велик"
     val entries = udsDetails(ask("1902FF"), id, count, sae)
-    return countText + if (entries.isEmpty()) " • перечень не подтверждён" else "\n" + entries.joinToString("\n")
+    if(entries.isEmpty()) return "Записей: $count • перечень не подтверждён"
+    val faults = entries.filter { it.substringAfter("[").take(2).toInt(16) and 0xAF != 0 }
+    val skipped = count - faults.size
+    return "DTC: ${faults.size}" + (if(skipped>0) " • незавершённых проверок без признаков сбоя: $skipped" else "") +
+        faults.joinToString("") { "\n$it" }
 }
 
 internal suspend fun scanModules(ask: suspend (String)->String, onResult: (String,String)->Unit,
@@ -82,7 +88,15 @@ internal suspend fun scanModules(ask: suspend (String)->String, onResult: (Strin
         configure("ATH1")
         for ((name,id) in moduleTargets) {
             configure("ATSH"+id.toString(16).uppercase())
-            onResult(name,readModuleDetails(id,ask))
+            val details=readModuleDetails(id,ask)
+            onResult(name,details)
+            if(id==0x7E0 && details.startsWith("DTC:")) {
+                for((did,label) in listOf("1E1C" to "TFT","1E12" to "GEAR")) {
+                    val payload=modulePayload(ask("22$did"),id)
+                    val value=payload?.takeIf { it.startsWith("62$did") && it.length>=8 }?.drop(6)
+                    onResult("PCM $label? $did",value?.let { "сырой ответ $it • назначение не проверено" } ?: "нет данных")
+                }
+            }
         }
     } finally {
         try {

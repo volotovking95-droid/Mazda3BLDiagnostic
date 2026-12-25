@@ -37,6 +37,7 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                     odometer=v["odometer"],gear=state.gear,brightness=brightness,
                     consumption=instantFuelDisplay(v["fuelRate"],usableMaf(v["maf"],v["fuelLoop"]?.toInt()),v["rpm"],v["speed"]),
                     modifier=Modifier.fillMaxWidth().height(390.dp))
+                Text(if(v["motionGear"]!=null) "≈ Передача рассчитана по оборотам и скорости для движения вперёд" else if(state.gear!=null) "≈ Передача по PID A4" else "Передача неизвестна")
                 Text("ОЖ: ${v["coolant"]?.toInt() ?: "—"} °C   •   ELM: ${v["adapterVoltage"] ?: "—"} В")
             }
         }
@@ -81,6 +82,9 @@ internal fun RoadExports(message:String) {
                 summary=withContext(Dispatchers.IO) { runCatching { TripArchive.overview(dir) }.getOrDefault("Нет сводки") }
             }
             Text(summary,style=MaterialTheme.typography.bodySmall)
+            var show by remember(dir) { mutableStateOf(false) }
+            TextButton(onClick={show=!show}) { Text(if(show) "Скрыть графики" else "Напряжение и температура • графики") }
+            if(show) TripPlots(dir)
             Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
                 scope.launch {
                     busy=true
@@ -138,4 +142,52 @@ private fun AssistantActions() {
         }) { Text("Скопировать запрос") }
     }
     if(notice.isNotEmpty()) Text(notice,style=MaterialTheme.typography.bodySmall)
+}
+
+
+@Composable
+private fun TripPlots(dir:File) {
+    var data by remember(dir) { mutableStateOf<Map<String,List<Pair<Long,Double>>>?>(null) }
+    LaunchedEffect(dir) {
+        data=withContext(Dispatchers.IO) {
+            runCatching {
+                val series=mutableMapOf<String,MutableList<Pair<Long,Double>>>()
+                File(dir,"samples.csv").forEachLine { row ->
+                    val f=row.split(',',limit=4)
+                    if(f.size==4 && f[2] in listOf("ecuVoltage","coolant")) {
+                        val t=f[1].toLongOrNull() ?: return@forEachLine
+                        val v=f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEachLine
+                        series.getOrPut(f[2]) { mutableListOf() }.add(t to v)
+                    }
+                }
+                series.toMap()
+            }.getOrElse { emptyMap() }
+        }
+    }
+    val plots=data
+    if(plots==null) { Text("Загрузка…"); return }
+    for((key,title) in listOf("ecuVoltage" to "ЭБУ, В","coolant" to "ОЖ, °C")) {
+        val points=plots[key].orEmpty()
+        if(points.isEmpty()) { Text("$title • нет данных"); continue }
+        val low=points.minOf { it.second }
+        val high=points.maxOf { it.second }
+        val end=points.last().first.coerceAtLeast(1L)
+        val ink=if(key=="coolant") MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+        Text("$title • мин. %.2f   макс. %.2f".format(low,high))
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(104.dp)) {
+            var prev:androidx.compose.ui.geometry.Offset?=null
+            var time=0L
+            for((t,v) in points) {
+                val p=androidx.compose.ui.geometry.Offset(size.width*t/end,
+                    size.height*(0.5-0.9*(v-(low+high)/2)/(high-low).coerceAtLeast(0.1)).toFloat())
+                if(t-time in 1L..15000L) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
+                drawCircle(ink,1.3.dp.toPx(),p)
+                prev=p
+                time=t
+            }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            for(i in 0..4) Text("%.1f".format(end*i/240000.0)+" мин",style=MaterialTheme.typography.labelSmall)
+        }
+    }
 }

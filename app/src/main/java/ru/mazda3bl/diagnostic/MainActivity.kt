@@ -298,6 +298,10 @@ private fun DiagnosticScreen(
             .putFloat("demoFuel",demoFuel).apply()
     }
     LaunchedEffect(demoMode) { demoMenu = false }
+    var motionGear by remember { mutableStateOf(MotionGear()) }
+    var a4Misses by remember { mutableIntStateOf(0) }
+    var a4Gear by remember { mutableStateOf<String?>(null) }
+    var a4Stamp by remember { mutableLongStateOf(0L) }
     var pollCycle by remember { mutableIntStateOf(0) }
     var pollDurationMs by remember { mutableLongStateOf(0L) }
     var lastSuccessfulPollAt by remember { mutableLongStateOf(0L) }
@@ -392,12 +396,14 @@ private fun DiagnosticScreen(
             speed = if (s.isNotEmpty()) { coreResponses++; s[0].toString() } else "--"
             val t = readPid("05")
             coolant = if (t.isNotEmpty()) { coreResponses++; "${t[0] - 40} °C" } else "--"
-            // SAE J1979 PID A4 is optional; never invent a gear when the ECU does not answer.
-            if (shouldReadGear(pollCycle, supportedPids, currentGear)) {
-                val gearBytes = decodeHexResponse(command("01A4"), "41", "A4")
-                currentGear = blGear(gearBytes,s.firstOrNull())
+            if (0xA4 in supportedPids && a4Misses<3 && pollCycle%4==0) {
+                val bytes=decodeHexResponse(command("01A4"),"41","A4")
+                a4Misses=if(bytes.size<4) a4Misses+1 else 0
+                a4Gear=blGear(bytes,s.firstOrNull())
+                a4Stamp=cycleStartedAt
             }
-            if ((s.firstOrNull() ?: 0) == 0) currentGear = null
+            if ((s.firstOrNull() ?: 0)==0 || cycleStartedAt-a4Stamp>2600) a4Gear=null
+            currentGear=a4Gear ?: motionGear.update(rpm.toDoubleOrNull(),speed.toDoubleOrNull(),cycleStartedAt)
 
             pollCycle = (pollCycle + 1) % 80
             val values = readings.toMutableMap()
@@ -679,7 +685,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.12.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.13.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -851,6 +857,9 @@ private fun DiagnosticScreen(
                     detected.addAll(decoded)
                     if (base + 0x20 in decoded && base < 0xE0) base += 0x20 else break
                 }
+                motionGear=MotionGear()
+                a4Misses=0
+                a4Gear=null
                 supportedPids = detected
                 pollCycle = 0
                 log = "Инициализация завершена.\n0100: $support"
@@ -1043,7 +1052,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.12.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.13.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -1160,9 +1169,9 @@ private fun DiagnosticScreen(
                     if (!demoMode) {
                         Text(
                             if (currentGear == null)
-                                "АКПП: нет данных PID A4. Номер передачи не подменяется расчётом."
+                                "АКПП: нет устойчивой оценки передачи."
                             else
-                                "АКПП: PID A4 — $currentGear. Оценка по передаточному числу. Положение селектора неизвестно.",
+                                "АКПП: $currentGear • ${if(a4Gear!=null) "PID A4" else "расчёт по оборотам и скорости для движения вперёд"}. Положение селектора неизвестно.",
                             color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.bodySmall
                         )

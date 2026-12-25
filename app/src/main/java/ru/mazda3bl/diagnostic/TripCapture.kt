@@ -13,7 +13,7 @@ internal class TripFiles(val dir: File) {
         check(dir.mkdirs()) { "Не создан каталог записи" }
         trace.writeText("unix_ms\telapsed_ms\tcommand\tlatency_ms\tresponse\n")
         samples.writeText("unix_ms,elapsed_ms,parameter,value\n")
-        report.writeText("Mazda 3 BL • 2010 • Z6 • FN4A-EL • 205/55 R16 • 0.12.0\nВремя UTC Unix в мс. elapsed_ms — от начала записи.\nВ CSV только новые измерения. gearRatio — PID A4, gearEstimate — оценка по отношению, -1 означает задний ход.\nОценка расхода по MAF отделена от прямого PID 5E. Пропуски не заполняются.\nНазначения CAN-адресов предварительные. Отсутствие кодов в ответе не подтверждает исправность.\n")
+        report.writeText("Mazda 3 BL • 2010 • Z6 • FN4A-EL • 205/55 R16 • 0.13.0\nВремя UTC Unix в мс. elapsed_ms — от начала записи.\nВ CSV только новые измерения. motionGear — расчёт по оборотам и скорости при движении вперёд, gearRatio — PID A4, gearEstimate — оценка по отношению, -1 означает задний ход.\nОценка расхода по MAF отделена от прямого PID 5E. Пропуски не заполняются.\nНазначения CAN-адресов предварительные. Отсутствие кодов в ответе не подтверждает исправность.\n")
     }
     fun event(t: Long, text: String) = report.appendText("[+$t мс] $text\n")
     fun command(t: Long, cmd: String, ms: Long, response: String) {
@@ -84,6 +84,7 @@ internal fun tripDecode(pid: String, b: List<Int>): Map<String,Double> {
 }
 
 internal class TripSchedule(supported: Set<Int>) {
+    private val advertised=0xA4 in supported
     private val active = tripPids.keys.filter { supported.isEmpty() || it.toInt(16) in supported }
     private val fast = listOf("10","5E","11","04","0B","06","07","49","03","05").filter { it in active || it=="05" }
     private val slow = active.filter { it !in fast && it !in listOf("0C","0D","A4") }
@@ -93,7 +94,7 @@ internal class TripSchedule(supported: Set<Int>) {
         add("0C"); add("0D")
         add(fast[i++ % fast.size])
         if (index%2==0 && slow.isNotEmpty()) add(slow[j++ % slow.size])
-        if (index % (if ("A4" in active && active.size < tripPids.size) 4 else 40)==0) add("A4")
+        if (advertised && index%4==0) add("A4")
         if (index%4==1 && "5E" !in active && "10" in active && "10" !in this) add("10")
     }
 }

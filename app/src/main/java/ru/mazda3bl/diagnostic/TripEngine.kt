@@ -106,18 +106,24 @@ internal class TripEngine(
         val schedule=TripSchedule(supported)
         val current=mutableMapOf<String,Double>()
         val times=mutableMapOf<String,Long>()
-        var gear:String?=null
+        val motion=MotionGear()
+        var direct:String?=null
+        var directTime=0L
+        var misses=0
         while(!stop()) {
             val start=clock()
             val fresh=mutableMapOf<String,Double>()
             for(pid in schedule.cycle(index)) {
+                if(pid=="A4" && misses>=3) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
                 val decoded=tripDecode(pid,b)
                 fresh.putAll(decoded)
                 tripPids[pid]?.let { current.remove(it) }
                 if(pid=="A4") {
-                    gear=blGear(b,fresh["speed"]?.toInt())
-                    gear?.let { fresh["gearEstimate"]=if(it=="≈R") -1.0 else it.removePrefix("≈").toDouble() }
+                    misses=if(b.size<4) misses+1 else 0
+                    directTime=clock()
+                    direct=blGear(b,fresh["speed"]?.toInt())
+                    direct?.let { fresh["gearEstimate"]=if(it=="≈R") -1.0 else it.removePrefix("≈").toDouble() }
                 }
             }
             if(index%16==0) ask("ATRV").uppercase().removeSuffix("V").trim().toDoubleOrNull()?.let { fresh["adapterVoltage"]=it }
@@ -125,8 +131,12 @@ internal class TripEngine(
             val now=clock()
             val rpm=fresh["rpm"]
             val speed=fresh["speed"]
-            if(speed==null || speed==0.0) gear=null
-            if(gear!=previousGear) { event("Передача по PID A4: ${gear ?: "—"}"); previousGear=gear }
+            if(speed==null || speed==0.0 || now-directTime>2200) direct=null
+            val estimated=motion.update(rpm,speed,now)
+            val gear=direct ?: estimated
+            if(direct==null && estimated!=null) fresh["motionGear"]=estimated.drop(1).toDouble()
+            current.remove("motionGear")
+            if(gear!=previousGear) { event("Передача (${if(direct!=null) "A4" else "расчёт"}): ${gear ?: "—"}"); previousGear=gear }
             current.putAll(fresh)
             fresh.keys.forEach { times[it]=now }
             current.keys.removeAll { key -> now-(times[key] ?: 0L) > if(key in listOf("fuelRate","maf")) 5000L else 60000L }
