@@ -131,6 +131,7 @@ internal class TripEngine(
         var direct:String?=null
         var directTime=0L
         var misses=0
+        var retryA4=0L
         val startAt=clock()
         var fastStart=deferredScan && !hadRpm
         var voltageMisses=0
@@ -153,7 +154,7 @@ internal class TripEngine(
                 else requests
             }
             for(pid in cycle) {
-                if ((pid=="A4" && misses>=3) || !retry.allowed(pid,clock())) continue
+                if ((pid=="A4" && clock()<retryA4) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
                 val decoded=tripDecode(pid,b)
                 if (retry.observe(pid,decoded.isNotEmpty(),clock()))
@@ -166,6 +167,11 @@ internal class TripEngine(
                 tripPids[pid]?.let { current.remove(it) }
                 if(pid=="A4") {
                     misses=if(b.size<4) misses+1 else 0
+                    if(misses>=3) {
+                        retryA4=clock()+60000L
+                        misses=0
+                        event("A4 • повтор через минуту после трёх пропусков")
+                    }
                     directTime=clock()
                     direct=blGear(b,fresh["speed"]?.toInt())
                     direct?.let { fresh["gearEstimate"]=if(it=="≈R") -1.0 else it.removePrefix("≈").toDouble() }
@@ -248,6 +254,8 @@ internal class TripEngine(
     fun summary(reason:String) {
         event(reason)
         event(review.report())
+        event(exchangeStats(java.io.File(storage.dir,"elm.tsv")))
+        event("TFT • температуру масла не выводим без проверки назначения DID и масштаба.")
         event("Полных циклов: $count • соединений: $connects • запросов: $total • нет данных: $empty • ошибок обмена: $failures")
         event("Максимум: $topSpeed км/ч, $highRpm об/мин")
         event("Учтено с парными измерениями скорости и расхода: %.3f км / %.3f л".format(drive.km,drive.liters))

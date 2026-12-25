@@ -239,7 +239,7 @@ private fun AssistantActions() {
 }
 
 
-private val plotLabels = linkedMapOf("motionGear" to "Передача ≈ (расчёт)", "load" to "Нагрузка, %", "maf" to "Воздух, г/с", "cycleMs" to "Цикл опроса, мс","ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
+private val plotLabels = linkedMapOf("gearEstimate" to "Передача ≈ (A4, −1 = R)", "motionGear" to "Передача ≈ (расчёт)", "load" to "Нагрузка, %", "maf" to "Воздух, г/с", "cycleMs" to "Цикл опроса, мс","ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
     "rpm" to "Обороты, об/мин", "speed" to "Скорость, км/ч", "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
     "fuelRate" to "Расход ЭБУ, л/ч", "estimatedLph" to "Расчёт по MAF, л/ч")
 
@@ -278,7 +278,7 @@ private fun TripPlots(dir:File) {
             for((t,v) in points) {
                 val p=androidx.compose.ui.geometry.Offset(size.width*t/end,
                     size.height*(0.5-0.9*(v-(low+high)/2)/(high-low).coerceAtLeast(0.1)).toFloat())
-                if(t-time in 1L..(if(key=="rpm" || key=="speed" || key=="motionGear") 2000L else 15000L)) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
+                if(t-time in 1L..(if(key=="rpm" || key=="speed" || key=="motionGear" || key=="gearEstimate") 2000L else 15000L)) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
                 drawCircle(ink,1.3.dp.toPx(),p)
                 prev=p
                 time=t

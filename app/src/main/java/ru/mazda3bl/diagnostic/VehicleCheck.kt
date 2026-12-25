@@ -59,7 +59,8 @@ internal fun udsDetails(raw: String, id: Int, expected: Int, sae: Boolean): List
 }
 
 internal suspend fun readModuleDetails(id: Int, ask: suspend (String)->String): String {
-    val raw = ask("1901FF")
+    val first = ask("1901FF")
+    val raw = if(first.trim().equals("NO DATA",true) || first.isBlank()) ask("1901FF") else first
     val countText = moduleCount(raw,id)
     val count = countText.removePrefix("DTC: ").toIntOrNull() ?: return countText
     if (count == 0) return countText
@@ -95,7 +96,7 @@ internal suspend fun scanModules(ask: suspend (String)->String, onResult: (Strin
                     val raw=ask("22$did")
                     if(id==0x7E0) onResult("PCM $label? $did",pcmProbe(did,raw))
                     else {
-                        val bytes=modulePayload(raw,id)?.takeIf { it.startsWith("62$did") && it.length>6 }
+                        val bytes=modulePayload(raw,id)?.takeIf { it.startsWith("62$did") && it.length==(if(did=="1E1C") 10 else 8) }
                         onResult("TCM $label? $did",bytes?.let { "Ответ 7E9: "+it.drop(6)+" • формат не подтверждён" } ?: "Нет подтверждения")
                     }
                 }

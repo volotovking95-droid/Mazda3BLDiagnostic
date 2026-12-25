@@ -89,7 +89,7 @@ internal fun CompareTrips(dir:File,trips:List<File>) {
                     if(r.speedMs==0L) return "нет измерений пути"
                     return "%.2f км · %.1f км/ч · %.1f мин на месте".format(r.distance,r.distance*3600000/r.speedMs,r.idleMs/60000.0)
                 }
-                "Открытая • "+values(a)+"\nДля сравнения • "+values(b)
+                "Открытая • "+values(a)+"\nДля сравнения • "+values(b)+"\n"+a.analysis.compare(b.analysis)
             }.getOrDefault("Не удалось прочитать запись")
         }
     }

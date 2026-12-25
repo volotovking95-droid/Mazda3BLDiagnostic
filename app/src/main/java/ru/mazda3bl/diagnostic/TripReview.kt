@@ -22,6 +22,7 @@ internal class TripReview {
         private set
     private var cycles = 0
     private var partial = 0
+    val analysis=Analysis19()
     val insights = RoadInsights()
     private var voltageMin: Double? = null
     private var firstTemp: Double? = null
@@ -37,6 +38,7 @@ internal class TripReview {
 
     fun disconnect() {
         insights.disconnect()
+        analysis.reset()
         speedTime = -1
         engineTime = -1
         idleTime = -1
@@ -46,6 +48,7 @@ internal class TripReview {
 
     fun accept(t: Long, values: Map<String,Double>) {
         if (t < 0) return
+        val starts=insights.start.captured
         insights.observe(t,values)
         val s = values["speed"]?.takeIf { it in 0.0..255.0 }
         val rpm = values["rpm"]?.takeIf { it in 0.0..16383.75 }
@@ -86,6 +89,7 @@ internal class TripReview {
             voltageMin = minOf(voltageMin ?: it, it)
         }
         values["fuelLoop"]?.let { loopTime = t; closed = it == 2.0 }
+        analysis.sample(t,values,insights.start.captured>starts,closed && t-loopTime in 0L..5000L)
         if (closed && t-loopTime in 0L..5000L) {
             for (key in listOf("stft","ltft")) values[key]?.takeIf { it in -100.0..100.0 }?.let {
                 trims.getOrPut(key) { Mean() }.add(it)
@@ -105,6 +109,7 @@ internal class TripReview {
         }
         add(if (insights.start.captured > 0) "Зафиксировано запусков на месте • ${insights.start.captured}" else "Момент запуска не зафиксирован")
         addAll(insights.lines())
+        addAll(analysis.lines())
         firstTemp?.let { add("ОЖ в начале и конце • ${it.toInt()} → ${endTemp?.toInt()} °C") }
         voltageMin?.let { add("Минимум по ЭБУ • %.2f В за запись".format(it)) }
         for ((key,stat) in trims) add("${key.uppercase()} в замкнутом контуре • %+.2f%% (%d замеров)".format(stat.sum/stat.n,stat.n))

@@ -73,6 +73,7 @@ class TripService : Service() {
                 return true
             }
             while(worker.isActive && !stop()) {
+                val previousGood=recorder.lastGood
                 try {
                     recorder.status(if(attempts==0) "Подключение к ELM327…" else "Восстановление связи…")
                     val channel=device.createRfcommSocketToServiceRecord(UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"))
@@ -92,9 +93,11 @@ class TripService : Service() {
                     Jarvis.event("Обрыв",e.javaClass.simpleName)
                     recorder.event("Разрыв обмена: ${e.javaClass.simpleName}")
                     if(stop()) break
-                    recorder.status("Связь потеряна • повтор подключения")
-                    attempts++
-                    delay(3000)
+                    closeConnection()
+                    attempts=if(recorder.lastGood>previousGood) 1 else attempts+1
+                    val waitSec=3 shl (attempts-1).coerceAtMost(2)
+                    recorder.status("Связь потеряна • повтор через $waitSec с")
+                    repeat(waitSec) { if(!stop()) delay(1000L) }
                 } finally { closeConnection() }
             }
         } catch(e:CancellationException) { reason="Запись прервана системой"; throw e }

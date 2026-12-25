@@ -692,7 +692,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.18.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.19.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -1101,7 +1101,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.18.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.19.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -1896,8 +1896,8 @@ internal fun MazdaIntegratedCluster(
         } else sweeping = false
     }
     // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 65f), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 60f), label = "speed-needle").value
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 85f), label = "rpm-needle").value
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 75f), label = "speed-needle").value
     val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge").value
     val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge").value
 
