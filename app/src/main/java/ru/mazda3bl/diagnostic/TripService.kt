@@ -78,12 +78,17 @@ class TripService : Service() {
                     socket=channel
                     val timeout=worker.launch { delay(15000); runCatching { channel.close() } }
                     try { channel.connect() } finally { timeout.cancel() }
-                    recorder.connected({ cmd -> exchange(channel,cmd) },{stop()})
+                    Jarvis.event("Поездка","ELM подключён")
+                    recorder.connected({ cmd ->
+                        val t=clock()
+                        exchange(channel,cmd).also { Jarvis.exchange(cmd,it,clock()-t) }
+                    },{stop()})
                     break
                 } catch(e:CancellationException) { throw e }
                 catch(e:Exception) {
                     if(e !is IOException && e !is IllegalStateException) throw e
                     if(files.dir.usableSpace<16000000) { reason="Недостаточно места"; break }
+                    Jarvis.event("Обрыв",e.javaClass.simpleName)
                     recorder.event("Разрыв обмена: ${e.javaClass.simpleName}")
                     if(stop()) break
                     recorder.status("Связь потеряна • повтор подключения")
@@ -95,6 +100,7 @@ class TripService : Service() {
         catch(e:Exception) { reason="Ошибка записи: ${e.javaClass.simpleName}" }
         finally {
             closeConnection()
+            Jarvis.event("Поездка",reason)
             try { engine?.summary(reason) } catch(_:Exception) { reason="Не удалось записать сводку" }
             val n=engine?.count ?: 0
             val result = engine?.let { recorder ->

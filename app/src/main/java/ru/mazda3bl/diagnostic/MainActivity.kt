@@ -276,6 +276,10 @@ private fun DiagnosticScreen(
     var showRange by remember { mutableStateOf(settings.getBoolean("showRange",true)) }
     var showAtf by remember { mutableStateOf(settings.getBoolean("showAtf",true)) }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+    val monitoring by Jarvis.active.collectAsState()
+    LaunchedEffect(monitoring,connected,moduleResults) {
+        if(monitoring) Jarvis.event("Связь","ELM="+connected+" блоки="+moduleResults)
+    }
     var rateTime by remember { mutableLongStateOf(-10000L) }
     var mafTime by remember { mutableLongStateOf(-10000L) }
     var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.35f,1f)) }
@@ -360,6 +364,7 @@ private fun DiagnosticScreen(
             requestCount--
             throw e
         } catch (e: Exception) {
+            Jarvis.event("Ошибка ELM",e.javaClass.simpleName)
             transportFailures++
             exchangeLog = (exchangeLog + "$cmd → ОШИБКА: ${e.message}").takeLast(40)
             rawHistory.add(System.currentTimeMillis(),cmd,android.os.SystemClock.elapsedRealtime()-started,"Ошибка: ${e.message}")
@@ -368,7 +373,8 @@ private fun DiagnosticScreen(
         lastLatencyMs = android.os.SystemClock.elapsedRealtime() - started
         completedRequests++
         averageLatencyMs += (lastLatencyMs - averageLatencyMs) / completedRequests
-        if (response.contains("NO DATA", true) || response.isBlank()) noDataCount++
+        Jarvis.exchange(cmd,response,lastLatencyMs)
+                if (response.contains("NO DATA", true) || response.isBlank()) noDataCount++
         exchangeLog = (exchangeLog + "$cmd [${lastLatencyMs} мс] → ${response.take(240)}").takeLast(40)
         rawHistory.add(System.currentTimeMillis(),cmd,lastLatencyMs,response)
         response
@@ -501,6 +507,7 @@ private fun DiagnosticScreen(
                 values["fuelRate"]?.takeIf { sampleMs-rateTime <= 5000 },
                 fallback)
             readings = values
+            if(Jarvis.active.value) Jarvis.event("Данные",fresh.toString())
             saveSessionSample(false, fresh)
             sampleStats = sampleStats.toMutableMap().apply {
                 fresh.forEach { (key, value) -> recordSample(get(key), value)?.let { put(key, it) } }
@@ -685,7 +692,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.16.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.17.0",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -1094,7 +1101,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.16.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  0.17.0", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
@@ -1124,9 +1131,10 @@ private fun DiagnosticScreen(
                     )
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
                     Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Состояние",fontSize=11.sp) })
+                    Tab(selected=selectedTab==6,onClick={selectedTab=6},text={Text("Джарвис")})
                 }
             }
-            if (selectedTab == 0) {
+            if (selectedTab == 6) { item { JarvisPanel(connected,demoMode) } } else if (selectedTab == 0) {
                 item {
                     if (demoMode && !connected) {
                         TextButton(onClick = { demoMenu = !demoMenu }, modifier=Modifier.fillMaxWidth()) {

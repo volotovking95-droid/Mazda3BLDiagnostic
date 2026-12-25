@@ -12,8 +12,8 @@ android {
         applicationId = "ru.mazda3bl.diagnostic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 62
-        versionName = "0.16.0"
+        versionCode = 63
+        versionName = "0.17.0"
     }
 
     compileOptions {
