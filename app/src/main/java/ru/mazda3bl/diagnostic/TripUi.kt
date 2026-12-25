@@ -160,7 +160,7 @@ internal fun RoadExports(message:String) {
             LaunchedEffect(dir) {
                 summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),conditionReport(dir),
                         exchangeStats(File(dir,"elm.tsv")),
-                        File(dir,"report.txt").useLines { rows -> rows.filter { it.contains("PCM TFT?") || it.contains("PCM GEAR?") || it.contains("Расход на участках") }.take(8).joinToString("\n") }
+                        File(dir,"report.txt").useLines { rows -> rows.filter { it.contains("TCM TFT?") || it.contains("TCM GEAR?") || it.contains("PCM TFT?") || it.contains("PCM GEAR?") || it.contains("Расход на участках") }.take(8).joinToString("\n") }
                     ).filter { it.isNotBlank() }.joinToString("\n") }.getOrDefault("Нет сводки") }
             }
             Text(summary,style=MaterialTheme.typography.bodySmall)
@@ -239,7 +239,7 @@ private fun AssistantActions() {
 }
 
 
-private val plotLabels = linkedMapOf("ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
+private val plotLabels = linkedMapOf("motionGear" to "Передача ≈ (расчёт)", "load" to "Нагрузка, %", "maf" to "Воздух, г/с", "cycleMs" to "Цикл опроса, мс","ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
     "rpm" to "Обороты, об/мин", "speed" to "Скорость, км/ч", "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
     "fuelRate" to "Расход ЭБУ, л/ч", "estimatedLph" to "Расчёт по MAF, л/ч")
 
@@ -289,3 +289,4 @@ private fun TripPlots(dir:File) {
         }
     }
 }
+

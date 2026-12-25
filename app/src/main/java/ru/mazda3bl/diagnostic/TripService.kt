@@ -65,8 +65,9 @@ class TripService : Service() {
                 if(finishing) return true
                 reason=when {
                     clock()>14400000 -> "Достигнут лимит 4 часа"
+                    recorder.parked && clock()-recorder.lastGood>=45000 -> "После остановки нет данных ЭБУ 45 с"
                     clock()-recorder.lastGood>180000 -> "Нет данных ЭБУ 3 минуты"
-                    clock()-(recorder.offSince ?: clock())>=120000 -> "Двигатель выключен 2 минуты"
+                    clock()-(recorder.offSince ?: clock())>=45000 -> "Нулевые обороты на стоянке 45 с"
                     else -> return false
                 }
                 return true
@@ -149,3 +150,4 @@ class TripService : Service() {
         super.onDestroy()
     }
 }
+

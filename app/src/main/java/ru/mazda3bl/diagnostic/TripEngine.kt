@@ -18,6 +18,7 @@ internal class TripEngine(
     var lastGood=0L
     var hadRpm=false
     var offSince:Long?=null
+    var parked=false
     private var initialDone=false
     private var deferredScan=false
     private var highRpm=0.0
@@ -49,7 +50,7 @@ internal class TripEngine(
 
     private suspend fun diagnostics(ask:suspend(String)->String, modules:Boolean) {
         val speed=decodeHexResponse(ask("010D"),"41","0D").firstOrNull()
-        if(speed!=0) { event("Сканирование пропущено: остановка не подтверждена"); return }
+        if(speed!=0) { deferredScan=modules; event("Сканирование пропущено: остановка не подтверждена"); return }
         status("Проверка на стоянке…")
         for((cmd,positive) in listOf("03" to "43","07" to "47","0A" to "4A")) {
             val reply = ask(cmd)
@@ -71,7 +72,9 @@ internal class TripEngine(
                 frameValue(pid,b)?.let { event("$label: $it") }
             }
         }
+        if(modules) deferredScan=true
         if(modules && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0) {
+            deferredScan=false
             scanModules(ask,{name,result -> event("$name • $result")},{event("Сбой восстановления CAN")})
         }
     }
@@ -132,6 +135,9 @@ internal class TripEngine(
         var fastStart=deferredScan && !hadRpm
         var voltageMisses=0
         var settled=0
+        val window=StopWindow()
+        var slowLink=false
+        var latency=0.0
         while(!stop()) {
             val start=clock()
             val fresh=mutableMapOf<String,Double>()
@@ -142,7 +148,10 @@ internal class TripEngine(
                 if (0x42 in supported && voltageMisses<3) add("42")
                 if (index%8==0 && 5 in supported) add("05")
                 if (index%8==1 && 15 in supported) add("0F")
-            } else schedule.cycle(index)
+            } else schedule.cycle(index).let { requests ->
+                if(slowLink && index%5 in 1..2) requests.take(2) + requests.drop(2).filter { it=="10" || it=="5E" || it=="A4" }
+                else requests
+            }
             for(pid in cycle) {
                 if ((pid=="A4" && misses>=3) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
@@ -190,6 +199,10 @@ internal class TripEngine(
             if ("maf" in fresh && current["fuelRate"]==null) MazdaBL.mafRate(maf)?.let { fresh["estimatedLph"]=it }
             drive=drive.sample(now,speed,rpm,current["fuelRate"],maf)
             fresh["cycleMs"]=(now-start).toDouble()
+            latency=0.8*latency+0.2*(now-start)
+            if(latency>500) slowLink=true else if(latency<320) slowLink=false
+            val stopped=window.update(now,speed,rpm)
+            if(speed!=null) parked=stopped
             if(index==1) fresh["connection"]=connects.toDouble()
             val previousStarts = review.insights.start.captured
             review.accept(now,fresh)
@@ -219,6 +232,10 @@ internal class TripEngine(
             }
             publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
                 review.distance.takeIf { review.speedMs>0 },review.runningMs))
+            if(deferredScan && stopped && !stop()) {
+                event("Отложенная проверка после 8 с стоянки")
+                diagnostics({ask(it)},true)
+            }
             if(pauseMs>0 && !fastStart && !stop()) kotlinx.coroutines.delay(pauseMs)
             if(lost>=4) throw IOException("No PCM response")
             if(index%50==0 && storage.dir.usableSpace < 16000000) throw IllegalStateException("Недостаточно места")
@@ -237,3 +254,4 @@ internal class TripEngine(
         event("Расход на участках с парными данными: " + (drive.average?.let { "%.2f л/100 км".format(it) } ?: "—") + if (drive.estimated) " (использовался MAF)" else "")
     }
 }
+

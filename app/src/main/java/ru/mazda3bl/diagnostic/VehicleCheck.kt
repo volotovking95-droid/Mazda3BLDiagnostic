@@ -90,9 +90,14 @@ internal suspend fun scanModules(ask: suspend (String)->String, onResult: (Strin
             configure("ATSH"+id.toString(16).uppercase())
             val details=readModuleDetails(id,ask)
             onResult(name,details)
-            if(id==0x7E0 && details.startsWith("DTC:")) {
+            if(id==0x7E0 || id==0x7E1) {
                 for((did,label) in listOf("1E1C" to "TFT","1E12" to "GEAR")) {
-                    onResult("PCM $label? $did",pcmProbe(did,ask("22$did")))
+                    val raw=ask("22$did")
+                    if(id==0x7E0) onResult("PCM $label? $did",pcmProbe(did,raw))
+                    else {
+                        val bytes=modulePayload(raw,id)?.takeIf { it.startsWith("62$did") && it.length>6 }
+                        onResult("TCM $label? $did",bytes?.let { "Ответ 7E9: "+it.drop(6)+" • формат не подтверждён" } ?: "Нет подтверждения")
+                    }
                 }
             }
         }
@@ -152,3 +157,4 @@ internal class ExchangeHistory(private val limit: Int = 1500) {
 // Open-loop load/deceleration and fault modes do not justify assuming a stoichiometric mixture.
 internal fun usableMaf(maf: Double?, loop: Int?): Double? =
     maf?.takeIf { it.isFinite() && it > 0.0 && (loop == null || loop == 2) }
+

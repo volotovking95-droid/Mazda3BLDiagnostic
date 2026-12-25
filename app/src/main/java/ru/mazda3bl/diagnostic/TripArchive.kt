@@ -58,6 +58,8 @@ internal object TripArchive {
     }.getOrDefault(false)
 
     fun overview(dir: File): String {
+        val groups=linkedMapOf("coolant" to "ОЖ, °C","ecuVoltage" to "ЭБУ, В","stft" to "STFT, %","ltft" to "LTFT, %","cycleMs" to "Опрос, мс")
+        val stats=groups.mapValues { java.util.DoubleSummaryStatistics() }
         var usable=0
         var maxSpeed:Double?=null
         var minVoltage:Double?=null
@@ -68,6 +70,7 @@ internal object TripArchive {
                 val f=line.split(',',limit=4)
                 if(f.size!=4) return@forEach
                 val value=f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEach
+                stats[f[2]]?.accept(value)
                 when(f[2]) {
                     "rpm" -> usable++
                     "speed" -> { usable++; maxSpeed=maxOf(maxSpeed ?: value,value) }
@@ -78,10 +81,19 @@ internal object TripArchive {
             }
         }
         if(usable==0) return "Нет измерений скорости и оборотов. Журнал поможет проверить соединение."
+        val ranges=groups.mapNotNull { (k,title) ->
+            val s=stats.getValue(k)
+            if(s.count<2) null else "$title • %.2f / %.2f / %.2f".format(s.min,s.average,s.max)
+        }
+        val alerts=listOf("stft","ltft").mapNotNull { k ->
+            val s=stats.getValue(k)
+            if(s.count>=10 && kotlin.math.abs(s.average)>=10) "Проверить ${k.uppercase()}: среднее по всем режимам за пределами ±10% (ориентир, не заводской допуск)" else null
+        }
         return listOfNotNull("Измерений скорости и оборотов: $usable",
             maxSpeed?.let { "Макс. скорость: ${it.toInt()} км/ч" },
             peakTemp?.let { "Макс. температура ОЖ: ${it.toInt()} °C" },
             minVoltage?.let { "Мин. напряжение ЭБУ: %.2f В".format(it) },
-            "Ответов с передаточным числом A4: $gearSamples").joinToString("\n")
+            "Ответов с передаточным числом A4: $gearSamples", if(ranges.isEmpty()) null else "Мин. / среднее / макс.", *ranges.toTypedArray(), *alerts.toTypedArray()).joinToString("\n")
     }
 }
+
