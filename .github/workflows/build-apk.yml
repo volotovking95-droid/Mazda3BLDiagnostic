@@ -143,10 +143,10 @@ jobs:
           set -eu
           df -h /home
           sudo chown "$USER" /dev/kvm
-          sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n test -k "system-images;android-35;default;x86_64"
           ini=$(find "$HOME" -name test.ini -type f | head -1)
           test -f "$ini"
           export ANDROID_AVD_HOME="$(dirname "$ini")"
@@ -159,6 +159,7 @@ jobs:
           kill -0 "$pid"
           timeout 100 adb wait-for-device || { tail -50 /tmp/emu.log; exit 1; }
           timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          sleep 30
           adb shell wm size 1080x2400
           adb shell wm density 420
           adb shell input keyevent 82
@@ -179,6 +180,11 @@ jobs:
             adb exec-out screencap -p > shots/view"$rotation".png
             adb shell dumpsys meminfo "$pkg" | grep TOTAL
           done
+          adb shell wm user-rotation lock 0
+          sleep 4
+          adb shell input tap 267 512
+          sleep 4
+          adb exec-out screencap -p > shots/view2.png
       - uses: actions/upload-artifact@v4
         with:
           name: api35-shots
