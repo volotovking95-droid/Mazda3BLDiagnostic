@@ -5,6 +5,25 @@ import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
 class Analysis19Test {
+    @Test fun movementAndStops() {
+        val a = TripReview()
+        listOf(0,0,30,50,0).forEachIndexed { i, v -> a.accept(i*1000L,mapOf("speed" to v.toDouble())) }
+        val report = a.report().replace(',', '.')
+        assertTrue(report.contains("средняя скорость 40.0 км/ч"))
+        assertTrue(report.contains("остановки • 2.0 с"))
+        assertEquals(4000L,a.speedMs)
+    }
+    @Test fun speedGaps() {
+        val a = TripReview()
+        val v = mapOf("speed" to 0.0)
+        listOf(0L,2000L,6000L,9000L).forEach { a.accept(it,v) }
+        a.disconnect()
+        a.accept(50000L,v)
+        assertEquals(7000L,a.skippedMs)
+        assertEquals(2000L,a.speedMs)
+        assertTrue(a.report().replace(',', '.').contains("самая длинная 4.0 с"))
+        assertFalse(a.report().contains("В движении"))
+    }
     @Test fun warmOnly() {
         val a=TripReview()
         val v=mapOf("coolant" to 85.0,"ltft" to 20.0,"speed" to 0.0,"rpm" to 750.0,"fuelLoop" to 2.0)

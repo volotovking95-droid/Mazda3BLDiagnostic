@@ -20,6 +20,11 @@ internal class TripReview {
         private set
     var skippedMs = 0L
         private set
+    private var movingMs = 0L
+    private var parkedMs = 0L
+    private var movingKm = 0.0
+    private var gaps = 0
+    private var longestGap = 0L
     private var cycles = 0
     private var partial = 0
     val analysis=Analysis19()
@@ -62,7 +67,16 @@ internal class TripReview {
                 if (dt <= 2000) {
                     distance += (speed + s) * dt / 7200000.0
                     speedMs += dt
-                } else skippedMs += dt
+                    // Mixed intervals stay in the overall average only.
+                    if (speed > 0 && s > 0) {
+                        movingMs += dt
+                        movingKm += (speed + s) * dt / 7200000.0
+                    } else if (speed == 0.0 && s == 0.0) parkedMs += dt
+                } else {
+                    skippedMs += dt
+                    gaps++
+                    longestGap = maxOf(longestGap, dt)
+                }
             }
             speedTime = t
             speed = s
@@ -101,8 +115,13 @@ internal class TripReview {
         if (speedMs > 0) {
             add("По скорости OBD • %.2f км за %.1f мин".format(distance,speedMs/60000.0))
             add("Средняя скорость с остановками • %.1f км/ч".format(distance*3600000/speedMs))
+            if (movingMs > 0) add("В движении • %.1f мин, средняя скорость %.1f км/ч".format(movingMs/60000.0, movingKm*3600000/movingMs))
+            add("Без движения • %.1f мин".format(parkedMs/60000.0))
+            val mixed = speedMs - movingMs - parkedMs
+            if (mixed > 0) add("Начало движения и остановки • %.1f с учтены только в общей средней".format(mixed/1000.0))
         } else add("Для расчёта пути недостаточно измерений скорости")
         if (skippedMs > 0) add("Пропущено по скорости • %.1f с".format(skippedMs/1000.0))
+        if (gaps > 0) add("Пауз между замерами скорости дольше 2 с • %d, самая длинная %.1f с. Путь за эти интервалы неизвестен.".format(gaps,longestGap/1000.0))
         if (runningMs > 0) {
             add("Работа двигателя ≈ %.3f ч".format(runningMs/3600000.0))
             if (speedMs > 0) add("Из них на месте не менее %.1f мин".format(idleMs/60000.0))
