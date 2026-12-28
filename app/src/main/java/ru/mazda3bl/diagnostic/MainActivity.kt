@@ -272,19 +272,22 @@ private fun DiagnosticScreen(
     var demoSelector by remember { mutableStateOf("D") }
     var demoMenu by remember { mutableStateOf(false) }
     var autoGear by remember { mutableStateOf("D1") }
+    val autoLink=remember { AutoLink23() }
+    var linkNote by remember { mutableStateOf("") }
     var adapterCheck by remember { mutableStateOf("") }
     var showRange by remember { mutableStateOf(settings.getBoolean("showRange",true)) }
     var showAtf by remember { mutableStateOf(settings.getBoolean("showAtf",true)) }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var rateTime by remember { mutableLongStateOf(-10000L) }
     var mafTime by remember { mutableLongStateOf(-10000L) }
-    var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.35f,1f)) }
+    val brightnessKey=if(nightMode) "brightnessNight" else "brightnessDay"
+    var dashboardBrightness by remember(nightMode) { mutableFloatStateOf(settings.getFloat(brightnessKey,if(nightMode) settings.getFloat("brightness",0.60f) else 1f).coerceIn(0.35f,1f)) }
     var warningTemp by remember { mutableFloatStateOf(settings.getFloat("warningTemp",110f).coerceIn(100f,120f)) }
     var warningVoltage by remember { mutableFloatStateOf(settings.getFloat("warningVoltage",12f).coerceIn(11f,13f)) }
     var warningSound by remember { mutableStateOf(settings.getBoolean("warningSound",false)) }
     var mil by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(dashboardBrightness,warningTemp,warningVoltage,warningSound,autoSession) {
-        settings.edit().putFloat("brightness",dashboardBrightness).putFloat("warningTemp",warningTemp)
+    LaunchedEffect(brightnessKey,dashboardBrightness,warningTemp,warningVoltage,warningSound,autoSession) {
+        settings.edit().putFloat(brightnessKey,dashboardBrightness).putFloat("warningTemp",warningTemp)
             .putFloat("warningVoltage",warningVoltage).putBoolean("warningSound",warningSound).putBoolean("autoSession",autoSession).apply()
     }
     var demoMode by remember { mutableStateOf(false) }
@@ -493,6 +496,7 @@ private fun DiagnosticScreen(
                 fresh.forEach { (key, value) -> recordSample(get(key), value)?.let { put(key, it) } }
             }
             pollDurationMs = android.os.SystemClock.elapsedRealtime() - cycleStartedAt
+            autoLink.observe(pollDurationMs,coreResponses)?.let{linkNote=it}
             if (coreResponses > 0) {
                 retries = 0
                 lastSuccessfulPollAt = System.currentTimeMillis()
@@ -515,6 +519,7 @@ private fun DiagnosticScreen(
             rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
             currentGear = null; fuelLevel = null; odometer = null; mil = null; readings = emptyMap()
             consecutiveFailures++
+            autoLink.observe(android.os.SystemClock.elapsedRealtime()-cycleStartedAt,0)?.let{linkNote=it}
             status = "Ошибка обмена с ЭБУ"
             if (consecutiveFailures >= 3) {
                 connected = false
@@ -799,6 +804,8 @@ private fun DiagnosticScreen(
         if (connecting || connected) return
         confirmedIdle = false
         adapterCheck = ""
+        autoLink.reset()
+        linkNote=""
         if (!retry) {
             retries = 0
             drive = DriveLog()
@@ -1102,6 +1109,7 @@ private fun DiagnosticScreen(
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
                 }
             }
+            item { Restore23(road.message) }
             item {
                 androidx.compose.material3.ScrollableTabRow(selectedTabIndex = selectedTab,edgePadding=0.dp) {
                     Tab(
@@ -1125,7 +1133,7 @@ private fun DiagnosticScreen(
                         text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                     )
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
-                    Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Состояние",fontSize=11.sp) })
+                    Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Здоровье",fontSize=11.sp) })
                 }
             }
             if (selectedTab == 0) {
@@ -1230,7 +1238,9 @@ private fun DiagnosticScreen(
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
             } else if (selectedTab == 5) {
-                item { HealthReview(road.message) }
+                item { if(connected && linkNote.isNotEmpty()) Text(linkNote) }
+                item { Column { Overview23(road.message,warningTemp,warningVoltage) } }
+                item { Column { HealthReview(road.message) } }
             } else if (selectedTab == 4) { 
                 item {
                     LaunchedEffect(road.message) {
@@ -1394,6 +1404,7 @@ private fun DiagnosticScreen(
                         RoadExports(road.message)
                         HorizontalDivider()
                         Text("Мониторинг в реальном времени", style = MaterialTheme.typography.titleSmall)
+                        if(connected) Text(if(linkNote.isBlank()) "Оценка связи • сбор 10 циклов…" else linkNote)
                         Text("Длительность цикла: ${if (pollDurationMs > 0) "$pollDurationMs мс" else "—"}")
                         Text("Последний ответ: ${if (lastSuccessfulPollAt > 0) java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(lastSuccessfulPollAt)) else "нет данных"}")
                         Text("Успешные / ошибочные циклы: $successfulPolls / $failedPolls")
@@ -1896,7 +1907,8 @@ internal fun MazdaIntegratedCluster(
     val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge")
     val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge")
 
-    Canvas(modifier.graphicsLayer { alpha = brightness }) {
+    val light=animateFloatAsState(brightness,animationSpec=tween(300),label="cluster-light")
+    Canvas(modifier.graphicsLayer { alpha = light.value }) {
         val w = size.width
         val h = size.height
         val silver = androidx.compose.ui.graphics.Color(0xFFF2F2F2)
@@ -2341,6 +2353,15 @@ private fun DataTile(title: String, value: String, unit: String, modifier: Modif
 
 private data class DtcInfo(val code: String, val title: String, val causes: String, val checks: String)
 private val commonDtcCodes = listOf(
+ DtcInfo("P0117","Низкий сигнал датчика температуры ОЖ","цепь ECT или датчик","сопоставить ОЖ и температуру воздуха до холодного запуска, проверить разъём"),
+ DtcInfo("P0118","Высокий сигнал датчика температуры ОЖ","обрыв цепи или датчик","сравнить показания до запуска и при прогреве, проверить контакт"),
+ DtcInfo("P0562","Низкое напряжение бортовой сети","просадка питания, зарядка или контакт массы","сравнить напряжение до запуска и после него с замером на АКБ"),
+ DtcInfo("P0563","Высокое напряжение бортовой сети","регулятор зарядки или цепь измерения","сверить напряжение ЭБУ и независимый замер"),
+ DtcInfo("P0712","Низкий сигнал датчика температуры АКПП","цепь датчика или разъём","проверить данные TCM и цепь датчика по схеме автомобиля"),
+ DtcInfo("P0731","Несоответствие передаточного отношения • 1-я передача","сигналы скоростей валов или работа гидравлики","сохранить стоп-кадр и коды TCM, сопоставить скорости входного и выходного валов"),
+ DtcInfo("P0732","Несоответствие передаточного отношения • 2-я передача","сигналы скоростей валов или работа гидравлики","сохранить стоп-кадр и коды TCM, сопоставить скорости входного и выходного валов"),
+ DtcInfo("P0733","Несоответствие передаточного отношения • 3-я передача","сигналы скоростей валов или работа гидравлики","сохранить стоп-кадр и коды TCM, сопоставить скорости входного и выходного валов"),
+ DtcInfo("P0734","Несоответствие передаточного отношения • 4-я передача","сигналы скоростей валов или работа гидравлики","сохранить стоп-кадр и коды TCM, сопоставить скорости входного и выходного валов"),
  DtcInfo("P0100","Цепь расходомера воздуха MAF","датчик MAF, разъём/проводка, питание или подсос воздуха","питание, массу, контакты, впуск и показания MAF"),
  DtcInfo("P0101","Недостоверный диапазон сигнала MAF","загрязнение MAF, утечка после датчика, воздушный фильтр","герметичность впуска, фильтр и данные MAF"),
  DtcInfo("P0115","Цепь датчика температуры охлаждающей жидкости","датчик ECT, обрыв/короткое замыкание, коррозия разъёма","разъём, проводку и температуру на холодном моторе"),

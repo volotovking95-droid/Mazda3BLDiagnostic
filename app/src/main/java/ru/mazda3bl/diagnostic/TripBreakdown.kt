@@ -19,6 +19,8 @@ internal class TripBreakdown {
     private var rollingKm=0.0
     private var covered=0L
     private var estimatedMs=0L
+    val liters:Double? get()=if(covered>0) stoppedFuel+rollingFuel+transitionFuel else null
+    val estimated:Boolean get()=estimatedMs>0
     private val idle=Stats()
     private val moving=Stats()
     private class Stats {

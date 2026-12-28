@@ -28,6 +28,9 @@ internal class TripReview {
     private var cycles = 0
     private var partial = 0
     private val breakdown=TripBreakdown()
+    val metrics23=Review23()
+    val liters23 get()=breakdown.liters
+    val estimate23 get()=breakdown.estimated
     val analysis=Analysis19()
     val insights = RoadInsights()
     private var voltageMin: Double? = null
@@ -46,6 +49,7 @@ internal class TripReview {
         insights.disconnect()
         analysis.reset()
         breakdown.reset()
+        metrics23.reset()
         speedTime = -1
         engineTime = -1
         idleTime = -1
@@ -105,6 +109,7 @@ internal class TripReview {
             voltageMin = minOf(voltageMin ?: it, it)
         }
         values["fuelLoop"]?.let { loopTime = t; closed = it == 2.0 }
+        metrics23.sample(t,values,closed && t-loopTime in 0L..5000L)
         breakdown.add(t,values,closed && t-loopTime in 0L..5000L)
         analysis.sample(t,values,insights.start.captured>starts,closed && t-loopTime in 0L..5000L)
         if (closed && t-loopTime in 0L..5000L) {
@@ -133,6 +138,9 @@ internal class TripReview {
         addAll(insights.lines())
         addAll(analysis.lines())
         addAll(breakdown.lines())
+        add(metrics23.launchLine())
+        add(metrics23.transmission())
+        metrics23.warmup()?.let{add(it)}
         firstTemp?.let { add("ОЖ в начале и конце • ${it.toInt()} → ${endTemp?.toInt()} °C") }
         voltageMin?.let { add("Минимум по ЭБУ • %.2f В за запись".format(it)) }
         for ((key,stat) in trims) add("${key.uppercase()} в замкнутом контуре • %+.2f%% (%d замеров)".format(stat.sum/stat.n,stat.n))
