@@ -19,7 +19,7 @@ internal data class DriveLog(
         val rate = if (rpm == 0.0) 0.0 else valid ?: MazdaBL.mafRate(maf)
         val p = DrivePoint(ms, speed, rpm, rate, valid == null && rpm > 0)
         val last = previous
-        val recent = history.filter { ms - it.ms in 0..60000L }
+        val recent = if(history.isEmpty() || (ms>=history.last().ms && ms-history.first().ms<=60000L)) history else history.filter { ms - it.ms in 0..60000L }
         val series = if (recent.isEmpty() || ms-recent.last().ms >= 400) recent + p else recent
         if (last == null || ms-last.ms !in 1..5000L || last.rate == null || rate == null)
             return copy(previous=p, history=series)

@@ -299,6 +299,8 @@ private fun DiagnosticScreen(
     }
     LaunchedEffect(demoMode) { demoMenu = false }
     var motionGear by remember { mutableStateOf(MotionGear()) }
+    var optionalRetry by remember { mutableStateOf(OptionalPidRetry()) }
+    var loopAt by remember { mutableLongStateOf(-10000L) }
     var a4Misses by remember { mutableIntStateOf(0) }
     var a4Gear by remember { mutableStateOf<String?>(null) }
     var a4Stamp by remember { mutableLongStateOf(0L) }
@@ -374,14 +376,15 @@ private fun DiagnosticScreen(
             speed = if (s.isNotEmpty()) { coreResponses++; s[0].toString() } else "--"
             val t = readPid("05")
             coolant = if (t.isNotEmpty()) { coreResponses++; "${t[0] - 40} °C" } else "--"
-            if (0xA4 in supportedPids && a4Misses<3 && pollCycle%4==0) {
+            if (0xA4 in supportedPids && canProbeA4(a4Misses,a4Stamp,cycleStartedAt) && pollCycle%4==0) {
                 val bytes=decodeHexResponse(command("01A4"),"41","A4")
                 a4Misses=if(bytes.size<4) a4Misses+1 else 0
                 a4Gear=blGear(bytes,s.firstOrNull())
                 a4Stamp=cycleStartedAt
             }
-            if ((s.firstOrNull() ?: 0)==0 || cycleStartedAt-a4Stamp>2600) a4Gear=null
-            currentGear=a4Gear ?: motionGear.update(rpm.toDoubleOrNull(),speed.toDoubleOrNull(),cycleStartedAt)
+            if ((s.firstOrNull() ?: 0)==0 || (rpm.toDoubleOrNull() ?: 0.0)<=0.0 || cycleStartedAt-a4Stamp>2200) a4Gear=null
+            val inferred=motionGear.update(rpm.toDoubleOrNull(),speed.toDoubleOrNull(),cycleStartedAt)
+            currentGear=a4Gear ?: inferred
 
             pollCycle = (pollCycle + 1) % 80
             val values = readings.toMutableMap()
@@ -398,7 +401,10 @@ private fun DiagnosticScreen(
 
             suspend fun add(pid: String, key: String, convert: (List<Int>) -> Double?) {
                 values.remove(key)
-                convert(readPid(pid))?.let { values[key] = it; fresh[key] = it }
+                if(!optionalRetry.allowed(pid,cycleStartedAt)) return
+                val decoded=convert(readPid(pid))
+                optionalRetry.observe(pid,decoded!=null,cycleStartedAt)
+                decoded?.let { values[key] = it; fresh[key] = it }
             }
             when (pollCycle % 8) {
                 1 -> add("04", "load") { b -> b.firstOrNull()?.let { it * 100.0 / 255.0 } }
@@ -420,8 +426,9 @@ private fun DiagnosticScreen(
                 13 -> add("33", "barometricPressure") { b -> b.firstOrNull()?.toDouble() }
                 15 -> add("46", "ambientTemp") { b -> b.firstOrNull()?.let { (it-40).toDouble() } }
             }
+            if(pollCycle%8==0 || loopAt<0 && pollCycle==1) add("03","fuelLoop"){it.firstOrNull()?.toDouble()}
             when (pollCycle % 40) {
-                8, 28 -> add("03","fuelLoop") { it.firstOrNull()?.toDouble() }
+
                 12 -> add("21","milDistance") { if (it.size >= 2) (it[0]*256+it[1]).toDouble() else null }
                 32 -> add("30","warmUps") { it.firstOrNull()?.toDouble() }
             }
@@ -473,6 +480,8 @@ private fun DiagnosticScreen(
             if ("maf" in fresh) mafTime = sampleMs
             if (sampleMs - rateTime > 5000) values.remove("fuelRate")
             if (sampleMs - mafTime > 5000) values.remove("maf")
+            if ("fuelLoop" in fresh) loopAt=sampleMs
+            if (sampleMs-loopAt>5000) values.remove("fuelLoop")
             val fallback = usableMaf(values["maf"],values["fuelLoop"]?.toInt())
             if (fallback == null) values.remove("fuelMaf") else values["fuelMaf"] = fallback
             drive = drive.sample(sampleMs, fresh["speed"], fresh["rpm"],
@@ -574,6 +583,10 @@ private fun DiagnosticScreen(
             val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
             if (protocol !in setOf("6", "8")) {
                 discoveryStatus = "Адресный опрос доступен только для 11-битного CAN; протокол $protocol"
+                return
+            }
+            if(decodeHexResponse(command("010D"),"41","0D").firstOrNull()!=0) {
+                discoveryStatus="Адресный опрос отложен • остановка не подтверждена"
                 return
             }
             headerChanged = true
@@ -806,17 +819,25 @@ private fun DiagnosticScreen(
         readings = emptyMap()
         rateTime = -10000L
         mafTime = -10000L
+        optionalRetry=OptionalPidRetry()
+        consecutiveFailures=0
+        loopAt=-10000L
         reconnectEnabled = retryAllowed
         demoMode = false
         connecting = true
-        scope.launch {
+        reconnectJob=scope.launch {
             try {
                 status = "Подключение…"
                 log = "Открываю Bluetooth SPP-соединение с ${device.name ?: device.address}."
-                val newSocket = withContext(Dispatchers.IO) {
-                    device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
+                val newSocket=device.createRfcommSocketToServiceRecord(SPP_UUID)
+                socket=newSocket
+                val watchdog=launch(Dispatchers.IO){
+                    delay(15000)
+                    runCatching { newSocket.close() }
                 }
-                socket = newSocket
+                try { withContext(Dispatchers.IO){newSocket.connect()} }
+                finally { watchdog.cancel() }
+                check(socket===newSocket && newSocket.isConnected)
                 connected = true
                 status = "Адаптер подключён, проверка ЭБУ"
                 log = "Адаптер подключён. Выполняю инициализацию ELM327…"
@@ -874,6 +895,8 @@ private fun DiagnosticScreen(
                     }
                 }
                 connecting = false
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 connected = false
                 status = "Ошибка подключения"
@@ -891,6 +914,7 @@ private fun DiagnosticScreen(
         retries = 0
         reconnectJob?.cancel()
         reconnectJob = null
+        connecting=false
         liveJob?.cancel()
         liveJob = null
         try { socket?.close() } catch (_: Exception) {}
@@ -1690,6 +1714,7 @@ private fun VehicleModulesScreen(results: Map<String,String>, onExtended: () -> 
                 Text("Коды DTC по адресам Mazda • UDS",style=MaterialTheme.typography.titleMedium)
                 Text("Проверяйте на стоянке. Только чтение 19 01 FF и 19 02 FF. Назначение адресов предварительное. Блоки другой шины могут быть недоступны.",style=MaterialTheme.typography.bodySmall)
                 Button(onClick=onExtended,enabled=adapterConnected && !discovering) { Text("Проверить 6 адресов") }
+                if(adapterConnected && results.isNotEmpty()) Text(moduleSummary(results))
                 moduleTargets.forEach { (name,id) ->
                     Text("$name · ${id.toString(16).uppercase()}  ${if (adapterConnected) results[name] ?: "—" else "—"}")
                 }
@@ -1710,7 +1735,7 @@ private fun VehicleModulesScreen(results: Map<String,String>, onExtended: () -> 
                     }
                     val state = when {
                         !adapterConnected -> "ОТКЛЮЧЁН"
-                        code in results -> results.getValue(code).let { if (it.startsWith("DTC:")) it.substringBefore("\n") else "СМ. АДРЕС" }
+                        code in results -> results.getValue(code).let { if (it.startsWith("DTC:")) it.substringBefore("\n") else if(it.startsWith("Ответ NRC")) it.take(18) else "НЕТ СЧЁТЧИКА" }
                         engine && pcmResponding -> "OBD ОТВЕТ ЕСТЬ"
                         engine -> "НЕТ ДАННЫХ"
                         else -> "НЕ ОПРОШЕН"
@@ -1866,10 +1891,10 @@ internal fun MazdaIntegratedCluster(
         } else sweeping = false
     }
     // Critically damped springs interpolate incoming OBD samples smoothly without needle overshoot.
-    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 85f), label = "rpm-needle").value
-    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 75f), label = "speed-needle").value
-    val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge").value
-    val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge").value
+    val rpmProgress = animateFloatAsState(((rpm ?: 0.0) / 8000.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 145f), label = "rpm-needle")
+    val speedProgress = animateFloatAsState(((speed ?: 0.0) / 240.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 120f), label = "speed-needle")
+    val coolantProgress = animateFloatAsState((((coolant ?: -20.0) + 20.0) / 150.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "coolant-gauge")
+    val fuelProgress = animateFloatAsState(((fuelLevel ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat(), animationSpec = tween(500), label = "fuel-gauge")
 
     Canvas(modifier.graphicsLayer { alpha = brightness }) {
         val w = size.width
@@ -2023,8 +2048,8 @@ internal fun MazdaIntegratedCluster(
         val mainR = layout.mainR
         val left = layout.left
         val right = w - left
-        gauge(left, mainY, mainR, if(sweeping) sweep.value else rpmProgress, true, sweeping || rpm != null)
-        gauge(right, mainY, mainR, if(sweeping) sweep.value else speedProgress, false, sweeping || speed != null)
+        gauge(left, mainY, mainR, if(sweeping) sweep.value else rpmProgress.value, true, sweeping || rpm != null)
+        gauge(right, mainY, mainR, if(sweeping) sweep.value else speedProgress.value, false, sweeping || speed != null)
         label("×1000 об/мин", left, mainY+mainR*0.52f, mainR*0.132f, android.graphics.Color.LTGRAY, true)
         label("км/ч", right, mainY+mainR*0.52f, mainR*0.158f, android.graphics.Color.LTGRAY, true)
 
@@ -2056,8 +2081,8 @@ internal fun MazdaIntegratedCluster(
         val miniR = layout.miniR
         val tempX = layout.tempX
         val fuelX = w - tempX
-        miniGauge(tempX,miniY,miniR,if(sweeping) sweep.value else coolantProgress,true,sweeping || coolant != null)
-        miniGauge(fuelX,miniY,miniR,if(sweeping) sweep.value else fuelProgress,false,sweeping || fuelLevel != null)
+        miniGauge(tempX,miniY,miniR,if(sweeping) sweep.value else coolantProgress.value,true,sweeping || coolant != null)
+        miniGauge(fuelX,miniY,miniR,if(sweeping) sweep.value else fuelProgress.value,false,sweeping || fuelLevel != null)
         label(coolant?.let{"${it.toInt()}°C"}?:"ОЖ",tempX,miniY+miniR*1.55f,miniR*0.30f,when{coolant==null->android.graphics.Color.LTGRAY;coolant<60->android.graphics.Color.rgb(66,165,245);coolant>=110->android.graphics.Color.rgb(255,65,74);else->android.graphics.Color.LTGRAY},true)
         label(fuelLevel?.let{"${it.toInt()}%"}?:"ТОПЛИВО",fuelX,miniY+miniR*(if (rangeKm == null) 1.55f else 1.36f),miniR*(if (rangeKm == null) 0.30f else 0.255f),android.graphics.Color.LTGRAY,true)
         if (rangeKm != null) label("≈ $rangeKm км",fuelX,miniY+miniR*1.60f,miniR*0.205f,muted,true)

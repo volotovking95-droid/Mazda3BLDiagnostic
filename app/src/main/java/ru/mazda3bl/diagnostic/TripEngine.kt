@@ -83,6 +83,7 @@ internal class TripEngine(
     suspend fun connected(exchange:suspend(String)->String, stop:()->Boolean) {
         connects++
         offSince = null
+        parked=false
         review.disconnect()
         val retry = OptionalPidRetry()
         event("Соединение №$connects")
@@ -201,7 +202,7 @@ internal class TripEngine(
             if (direct == null) { current.remove("gearRatio"); current.remove("gearStatusRaw"); current.remove("gearFlags") }
             fresh.keys.forEach { times[it]=now }
             current.keys.removeAll { key -> now-(times[key] ?: 0L) > when(key) { "rpm","speed","motionGear","gearEstimate","gearRatio" -> 2200L; "fuelRate","maf","fuelLoop" -> 5000L; else -> 60000L } }
-            if (rpm==null || rpm==0.0) { current.remove("fuelRate"); current.remove("maf") }
+            if (rpm==null || rpm==0.0) { current.remove("fuelRate"); current.remove("maf"); fresh.remove("fuelRate"); fresh.remove("maf") }
             val maf=usableMaf(current["maf"],current["fuelLoop"]?.toInt())
             if ("maf" in fresh && current["fuelRate"]==null) MazdaBL.mafRate(maf)?.let { fresh["estimatedLph"]=it }
             drive=drive.sample(now,speed,rpm,current["fuelRate"],maf)
