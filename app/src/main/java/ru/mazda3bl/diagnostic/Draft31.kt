@@ -34,7 +34,10 @@ private suspend fun finish31(c:Context,dir:File,save:Boolean):String {
     val dest=File(road,dir.name)
     check(!dest.exists())
     val zip=TripArchive.prepare(dir,c.cacheDir)
-    check(dir.renameTo(dest))
+    if(!dir.renameTo(dest)){
+        zip.delete()
+        error("Не удалось перенести поездку")
+    }
     val moved=!events.exists() || events.renameTo(File(road,events.name))
     runCatching { if(widget.exists()) MazdaWidget.publish(c,widget.readText()) }
     widget.delete()

@@ -53,6 +53,8 @@ class TripService : Service() {
         var engine:TripEngine?=null
         var reason="Поездка завершена"
         try {
+            val root31=draft31(this@TripService)
+            check(root31.isDirectory || root31.mkdirs())
             val files=TripFiles(File(draft31(this@TripService),"trip_${System.currentTimeMillis()}"))
             File(files.dir,"recording").writeText("open")
             val recorder=TripEngine(files,{clock()},{ state.value=it })

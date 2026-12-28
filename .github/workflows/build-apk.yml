@@ -174,6 +174,33 @@ jobs:
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"
+          # Simulate two completed drafts while the UI was absent.
+          for stamp in 1701000000000 1702000000000; do
+            tmp=no_backup/pending31/trip_$stamp
+            adb shell run-as "$pkg" mkdir -p "$tmp"
+            printf 'Mazda 3 BL\n' | adb shell -T run-as "$pkg" tee "$tmp/report.txt"
+            printf 'unix_ms\telapsed_ms\tcommand\tlatency_ms\tresponse\n' | adb shell -T run-as "$pkg" tee "$tmp/elm.tsv"
+            printf 'unix_ms,elapsed_ms,parameter,value\n1700000000000,0,rpm,800\n' | adb shell -T run-as "$pkg" tee "$tmp/samples.csv"
+          done
+          adb shell am start -W "$pkg/.MainActivity"
+          sleep 6
+          python - <<'PY'
+          import subprocess as sp, re, time, xml.etree.ElementTree as ET
+          for label in ('Сохранить','Не сохранять'):
+              sp.run(['adb','shell','uiautomator','dump','/sdcard/prompt.xml'],check=True)
+              nodes=list(ET.fromstring(sp.check_output(['adb','exec-out','cat','/sdcard/prompt.xml'])).iter('node'))
+              assert any(n.get('text')=='Сохранить поездку?' for n in nodes)
+              bounds=next(n.get('bounds') for n in nodes if n.get('text')==label)
+              x,y,X,Y=map(int,re.findall(r'\d+',bounds))
+              sp.run(['adb','shell','input','tap',str((x+X)//2),str((y+Y)//2)],check=True)
+              time.sleep(5)
+          PY
+          adb shell run-as "$pkg" ls no_backup/road/trip_1701000000000/report.txt
+          adb shell run-as "$pkg" ls cache/trip_exports/Mazda-trip_1701000000000.zip
+          adb shell run-as "$pkg" test ! -d no_backup/road/trip_1702000000000
+          adb shell run-as "$pkg" test ! -f cache/trip_exports/Mazda-trip_1702000000000.zip
+          adb shell run-as "$pkg" test ! -d no_backup/pending31/trip_1702000000000
+          adb shell am force-stop "$pkg"
           dir=no_backup/road/trip_1700000000000
           adb shell run-as "$pkg" mkdir -p "$dir"
           adb shell run-as "$pkg" touch "$dir/recording"
