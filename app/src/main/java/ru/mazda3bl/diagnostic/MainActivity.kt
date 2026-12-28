@@ -280,6 +280,8 @@ private fun DiagnosticScreen(
     var readiness by remember { mutableStateOf("") }
     var showRange by remember { mutableStateOf(settings.getBoolean("showRange",true)) }
     var showAtf by remember { mutableStateOf(settings.getBoolean("showAtf",true)) }
+    var ids34 by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+    val notes34 = remember(socket) { androidx.compose.runtime.mutableStateMapOf<String,String>() }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var rateTime by remember { mutableLongStateOf(-10000L) }
     var mafTime by remember { mutableLongStateOf(-10000L) }
@@ -585,11 +587,12 @@ private fun DiagnosticScreen(
         }
     }
 
-    suspend fun scanStandardCanAddresses(extended: Boolean = false) {
+    suspend fun scanStandardCanAddresses(extended: Boolean = false, identify:Boolean=false) {
         if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         addressedResponses = emptyList()
-        if (extended) moduleResults = emptyMap()
+        if (identify) ids34=emptyMap() else if (extended) moduleResults = emptyMap()
+        val original34=socket ?: run { discovering=false; return }
 
         var headerChanged = false
         try {
@@ -605,7 +608,24 @@ private fun DiagnosticScreen(
             }
             headerChanged = true
             check(command("ATH1").contains("OK", true))
-            if (extended) {
+            if(identify){
+                suspend fun read34(cmd:String):String {
+                    check(connected && socket===original34)
+                    return command(cmd)
+                }
+                for((name,id) in moduleTargets){
+                    val address=id.toString(16).uppercase()
+                    discoveryStatus="Идентификация • $name ($address)"
+                    check(read34("ATSH$address").trim().equals("OK",true))
+                    val part=identify34(read34("22F187"),id,"F187")
+                    val version=identify34(read34("22F189"),id,"F189")
+                    ids34=ids34+("$name ($address)" to "Номер F187 • $part\nПО F189 • $version")
+                    check(read34("ATSH7DF").trim().equals("OK",true))
+                    check(read34("ATH0").trim().equals("OK",true))
+                    check(decodeHexResponse(read34("010D"),"41","0D").firstOrNull()==0){"Остановка не подтверждена"}
+                    check(read34("ATH1").trim().equals("OK",true))
+                }
+            } else if (extended) {
                 for ((name, id) in moduleTargets) {
                     val address = id.toString(16).uppercase()
                     discoveryStatus = "Чтение числа DTC • $name ($address)"
@@ -627,13 +647,13 @@ private fun DiagnosticScreen(
                 }
                 addressedResponses = addressedResponses + (address to if (confirmed) "Ответ $expected подтверждён" else "Ответ не подтверждён")
             }
-            discoveryStatus = if (extended) "Опрос UDS завершён" else "Адресный опрос OBD завершён"
+            discoveryStatus = if(identify) "Опрос идентификаторов завершён" else if (extended) "Опрос UDS завершён" else "Адресный опрос OBD завершён"
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { discoveryStatus = "Ошибка адресного опроса: ${e.message}" }
         finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 try {
-                    if (headerChanged && connected) {
+                    if (headerChanged && connected && socket===original34) {
                     check(command("ATSH7DF").contains("OK", true))
                     check(command("ATH0").contains("OK", true))
                     }
@@ -826,6 +846,7 @@ private fun DiagnosticScreen(
         confirmedIdle = false
         timing25.clear();exchangeLog=emptyList();profile25=device.address
         monitors24="";readiness=""
+        ids34=emptyMap()
         adapterCheck = ""
         autoLink.reset()
         linkNote=""
@@ -956,6 +977,7 @@ private fun DiagnosticScreen(
         freezeFrame = "Стоп-кадр не считан"
         supportedPids = emptySet(); consecutiveFailures = 0
         addressedResponses = emptyList(); ecuResponses = emptyList()
+        ids34=emptyMap()
         discoveryStatus = "Нет соединения"
         status = "Не подключено"
         log = "Соединение закрыто."
@@ -1254,9 +1276,10 @@ private fun DiagnosticScreen(
                     Options28(connected && !demoMode,connecting || discovering || readingCodes,moduleResults,
                         {selectedTab=1},{scope.launch{scanStandardCanAddresses(true)}},{
                             pendingText="Mazda 3 BL • ответы блоков, не резервная копия конфигурации\n"+evidence28(moduleResults)+"\n"+
-                                moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}
+                                moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}+"\n"+report34(ids34,notes34,adapterCheck)
                             textSaver.launch("Mazda-modules-${System.currentTimeMillis()}.txt")
-                        },pendingText==null)
+                        },pendingText==null, ids34,notes34,adapterCheck,
+                        {scope.launch{scanStandardCanAddresses(identify=true)}})
                     advice30(moduleResults.values.joinToString("\n")).takeIf{it.isNotBlank()}?.let{Text(it)}
                     if(connected)Text(discoveryStatus)
                     if(savedNotice.isNotBlank())Text(savedNotice)

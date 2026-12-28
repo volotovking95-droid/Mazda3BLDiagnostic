@@ -170,7 +170,7 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.33.0'
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.34.0'
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"

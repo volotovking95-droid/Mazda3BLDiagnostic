@@ -44,12 +44,12 @@ internal fun Symptoms28(name:String,choose:(String)->Unit){
 
 @Composable
 internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,connect:()->Unit,
-    scan:()->Unit,export:()->Unit,canExport:Boolean){
+    scan:()->Unit,export:()->Unit,canExport:Boolean, ids:Map<String,String>, notes:MutableMap<String,String>,adapter:String, identify:()->Unit){
     var group by remember{mutableStateOf("")}
     Text("Скрытые функции",style=MaterialTheme.typography.titleLarge)
     Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
     Text("Поддержка и состояние опций на этой машине пока неизвестны.")
-    Locks29()
+
     Text("Дополнительные настройки • зависят от комплектации",style=MaterialTheme.typography.titleMedium)
     Text("Свет салона • задержка после закрытия дверей 7,5 / 15 / 30 / 60 с при поддержке BCM.")
     Text("Автосвет • чувствительность при наличии датчика и режима AUTO.")
@@ -63,12 +63,34 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
             Button(enabled=!busy,onClick=if(online)scan else connect,modifier=Modifier.fillMaxWidth()){
                 Text(if(busy)"Подождите…" else if(online)"Опросить блоки" else "К подключению ELM327")
             }
-            if(online && results.isNotEmpty()){
+            if(online){
+                OutlinedButton(enabled=!busy,onClick=identify,modifier=Modifier.fillMaxWidth()){Text("Прочитать номера блоков и версии ПО")}
+                Text("Только на стоянке. Адреса предварительные. Блок может не поддерживать F187 или F189. NRC означает отрицательный ответ.",style=MaterialTheme.typography.bodySmall)
+                if(busy)Text("Идёт проверка…")
+                ids.forEach{(key,value)->Text("$key\\n$value".replace("\\n","\n"))}
+                Text(adapter.ifBlank{"Для проверки связи открой «Связь и данные» → «Проверить ELM327»."})
+            }
+            if(online && (results.isNotEmpty() || ids.isNotEmpty() || notes.isNotEmpty() || adapter.isNotBlank())){
                 results.forEach{(key,value)->Text("$key • $value",style=MaterialTheme.typography.bodySmall)}
-                OutlinedButton(enabled=canExport && !busy,onClick=export){Text("Сохранить ответы блоков")}
+                OutlinedButton(enabled=canExport && !busy,onClick=export){Text("Сохранить отчёт для подбора настроек")}
             }
         }
     }
+    Text("Проверка оснащения",style=MaterialTheme.typography.titleMedium)
+    Text("Отметки вручную действуют до смены подключения. Сохрани отчёт до отключения. Кнопки ниже не меняют настройки автомобиля.")
+    checks34.forEach{(title,detail)->
+        OutlinedButton(onClick={group=if(group==title)"" else title},modifier=Modifier.fillMaxWidth()){
+            Text(title+" • "+(notes[title]?:"Не проверено"))
+        }
+        if(group==title){
+            Text(detail)
+            listOf("Работает","Нет реакции","Нет оборудования","Не проверено").forEach{state->
+                TextButton(onClick={if(state=="Не проверено")notes.remove(title) else notes[title]=state;group=""}){Text(state)}
+            }
+        }
+    }
+    Locks29()
+    Text("Другие возможности",style=MaterialTheme.typography.titleMedium)
     options28.forEach{(title,items)->
         OutlinedButton(onClick={group=if(group==title)"" else title},modifier=Modifier.fillMaxWidth()){
             Text(title+if(group==title)" ▴" else " ▾")
