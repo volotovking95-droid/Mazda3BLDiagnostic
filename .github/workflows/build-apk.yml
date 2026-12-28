@@ -123,7 +123,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52254942539
+          run-id: 52256660446
           name: Mazda3BLDiagnostic-debug-apk
           path: old
       - uses: actions/download-artifact@v4
@@ -170,7 +170,7 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.28.0'
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.29.0'
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"
@@ -201,14 +201,29 @@ jobs:
           import xml.etree.ElementTree as ET,re,subprocess
           elements=ET.parse('/tmp/page.xml').iter('node')
           labels={e.get('text'):e.get('bounds') for e in elements}
-          assert 'Проверка автомобиля' in labels, list(labels)[:18]
+          assert 'На весь экран' in labels, list(labels)[:18]
           x,y,X,Y=map(int,re.findall(r'\d+',labels['Скрытые функции']))
           subprocess.run(['adb','shell','input','tap',str((x+X)//2),str((y+Y)//2)],check=True)
           PY
           sleep 4
           adb exec-out screencap -p > shots/view2.png
           adb shell uiautomator dump /sdcard/options.xml
-          adb exec-out cat /sdcard/options.xml | grep -q 'запись заблокирована'
+          adb pull /sdcard/options.xml /tmp/options.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET,re,subprocess
+          def tap(file,label):
+              node=next(e for e in ET.parse(file).iter('node') if label in e.get('text',''))
+              x,y,X,Y=map(int,re.findall(r'\d+',node.get('bounds')))
+              subprocess.run(['adb','shell','input','tap',str((x+X)//2),str((y+Y)//2)],check=True)
+          tap('/tmp/options.xml','Выбрать режим')
+          subprocess.run(['adb','shell','uiautomator','dump','/sdcard/menu.xml'],check=True)
+          subprocess.run(['adb','pull','/sdcard/menu.xml','/tmp/menu.xml'],check=True)
+          tap('/tmp/menu.xml','5 • Запирать')
+          PY
+          adb shell uiautomator dump /sdcard/guide.xml
+          adb pull /sdcard/guide.xml /tmp/guide.xml
+          grep -q 'Режим 5' /tmp/guide.xml
+          adb exec-out screencap -p > shots/guide.png
       - uses: actions/upload-artifact@v4
         with:
           name: api35-shots

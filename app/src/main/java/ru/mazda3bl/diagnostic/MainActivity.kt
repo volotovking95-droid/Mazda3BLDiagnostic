@@ -254,7 +254,7 @@ private fun DiagnosticScreen(
     var showClearDtcDialog by remember { mutableStateOf(false) }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
-    var selectedTab by remember { mutableIntStateOf(3) }
+    var selectedTab by remember { mutableIntStateOf(0) }
     var symptom28 by remember { mutableStateOf(symptoms28.keys.first()) }
     val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) }
     var retryAllowed by remember { mutableStateOf(settings.getBoolean("retryAllowed",false)) }
@@ -1121,7 +1121,7 @@ private fun DiagnosticScreen(
             }
             item { Restore23(road.message) }
             item {
-                val tabs28=listOf(3 to "Проверка",1 to "Связь и данные",6 to "Скрытые функции",2 to "Ошибки",0 to "Приборы",4 to "Сессии",5 to "Анализ",7 to "ELM327")
+                val tabs28=listOf(0 to "Приборы",6 to "Скрытые функции",3 to "Проверка",1 to "Связь и данные",2 to "Ошибки",4 to "Сессии",5 to "Анализ",7 to "ELM327")
                 androidx.compose.material3.ScrollableTabRow(selectedTabIndex=tabs28.indexOfFirst{it.first==selectedTab},edgePadding=0.dp){
                     tabs28.forEach{(id,title)->
                         Tab(selected=selectedTab==id,onClick={selectedTab=id},text={Text(title,fontSize=12.sp,maxLines=1)})

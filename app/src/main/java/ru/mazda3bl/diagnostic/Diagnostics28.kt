@@ -48,7 +48,11 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
     var group by remember{mutableStateOf("")}
     Text("Скрытые функции",style=MaterialTheme.typography.titleLarge)
     Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
-    Text("Это список для проверки комплектации. Для всех пунктов поддержка и текущее состояние неизвестны.")
+    Text("Поддержка и состояние опций на этой машине пока неизвестны.")
+    Locks29()
+    Text("Дополнительные настройки • зависят от комплектации",style=MaterialTheme.typography.titleMedium)
+    Text("Повторное запирание после отпирания с ключа • 30, 60 или 90 с. Также возможны настройка сигнала при двойном запирании и громкости сигналов бесключевого доступа. Требуют проверки по рынку и блоку. Mazda USA, раздел 10.")
+    Text("Диагностика блоков",style=MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth()){
         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(if(online)evidence28(results) else "Нет подключения к автомобилю")
