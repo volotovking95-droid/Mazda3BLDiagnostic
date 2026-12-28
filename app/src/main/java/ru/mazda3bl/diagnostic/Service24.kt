@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
 internal data class Work24(val title:String,val day:LocalDate,val km:Int,val cost:Long,val interval:Int,val months:Int,val note:String) {
-        .put("interval",interval).put("months",months).put("note",note)
     fun due(now:LocalDate,odo:Int?):String {
         val date=if(months>0) day.plusMonths(months.toLong()) else null
         val limit=if(interval>0) km+interval else null
