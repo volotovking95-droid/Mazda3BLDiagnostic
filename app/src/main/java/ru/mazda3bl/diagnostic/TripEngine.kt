@@ -11,6 +11,7 @@ internal data class TripState(val active:Boolean=false, val message:String="", v
 internal class TripEngine(
     val storage: TripFiles, val clock:()->Long, val publish:(TripState)->Unit
 ) {
+    val journey32=Journey32()
     private val quality=CycleQuality()
     private val review = TripReview()
     private val incidents=Incident25(java.io.File(storage.dir.parentFile,"events-"+storage.dir.name+".csv")){event(it)}
@@ -87,6 +88,7 @@ internal class TripEngine(
             deferredScan=false
             var retry31Needed=false
             scanModules(ask,{name,result -> event("$name • $result")
+                journey32.module(name,result).takeIf{it.isNotBlank()}?.let{event(it)}
                 if(name.startsWith("TCM") && !result.startsWith("DTC:"))retry31Needed=true
                 advice30(result).takeIf{it.isNotBlank()}?.let{event(it)}},{event("Сбой восстановления CAN")})
             if(retry31Needed && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0){
@@ -101,6 +103,7 @@ internal class TripEngine(
     }
 
     suspend fun connected(exchange:suspend(String)->String, stop:()->Boolean) {
+        journey32.resetLink()
         connects++
         offSince = null
         parked=false
@@ -238,6 +241,7 @@ internal class TripEngine(
             if (rpm==null || rpm==0.0) { current.remove("fuelRate"); current.remove("maf"); fresh.remove("fuelRate"); fresh.remove("maf") }
             val maf=usableMaf(current["maf"],current["fuelLoop"]?.toInt())
             if ("maf" in fresh && current["fuelRate"]==null) MazdaBL.mafRate(maf)?.let { fresh["estimatedLph"]=it }
+            journey32.sample(now,speed,rpm,current["coolant"],current["fuelRate"] ?: MazdaBL.mafRate(maf),fresh,current["fuelLoop"],current["ltft"])
             drive=drive.sample(now,speed,rpm,current["fuelRate"],maf)
             fresh["cycleMs"]=(now-start).toDouble()
             latency=0.8*latency+0.2*(now-start)
@@ -313,12 +317,13 @@ internal class TripEngine(
         }
         if (count>0 && clock()-lastGood<=2200 && current["speed"]==0.0 && (current["rpm"] ?: 0.0)>0) {
             event("После поездки")
-            diagnostics({ask(it)},deferredScan)
+            diagnostics({ask(it)},true)
         }
     }
     fun summary(reason:String) {
         event(reason)
         event(review.report())
+        event(journey32.report())
         event(quality.report())
         event(exchangeStats(java.io.File(storage.dir,"elm.tsv")))
         event("TFT • температуру масла не выводим без проверки назначения DID и масштаба.")

@@ -60,6 +60,12 @@ class TripService : Service() {
             val recorder=TripEngine(files,{clock()},{ state.value=it })
             recorder.pauseMs=getSharedPreferences("road_tools",0).getInt("pause",0).coerceIn(0,400).toLong()
             engine=recorder
+            runCatching {
+                filesDir.walkTopDown().maxDepth(5).onEnter{it!=root31}
+                    .filter{it.name=="report.txt" && it.parentFile?.name?.startsWith("trip_")==true}
+                    .sortedByDescending{it.parentFile?.name}.take(20).toList().asReversed()
+                    .forEach{file->file.useLines{lines->recorder.journey32.restore(lines)}}
+            }
             val adapter=checkNotNull(getSystemService(BluetoothManager::class.java).adapter)
             val device=adapter.getRemoteDevice(address)
             var attempts=0
@@ -67,9 +73,9 @@ class TripService : Service() {
                 if(finishing) return true
                 reason=when {
                     clock()>14400000 -> "Достигнут лимит 4 часа"
-                    recorder.parked && clock()-recorder.lastGood>=45000 -> "После остановки нет данных ЭБУ 45 с"
+                    recorder.parked && clock()-recorder.lastGood>=120000 -> "После остановки нет данных ЭБУ 120 с"
                     clock()-recorder.lastGood>180000 -> "Нет данных ЭБУ 3 минуты"
-                    clock()-(recorder.offSince ?: clock())>=45000 -> "Нулевые обороты на стоянке 45 с"
+                    clock()-(recorder.offSince ?: clock())>=120000 -> "Нулевые обороты на стоянке 120 с"
                     else -> return false
                 }
                 return true
