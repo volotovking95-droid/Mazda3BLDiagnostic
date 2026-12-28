@@ -48,7 +48,7 @@ internal fun Overview23(message:String,hot:Float,low:Float){
                 val from=minOf(today.withDayOfMonth(1),today.minusDays(today.dayOfWeek.value-1L))
                 for((stamp,dir) in files){
                     ensureActive()
-                    if(rows.size>=2 && Instant.ofEpochMilli(stamp).atZone(zone).toLocalDate()<from) break
+                    if(rows.size>=20 && Instant.ofEpochMilli(stamp).atZone(zone).toLocalDate()<from) break
                     try {rows.add(snapshot23(dir,stamp))} catch(e:Exception){skipped++}
                 }
                 Ledger23(rows,if(rows.size>=2) rows.first().metrics.compare(rows[1].metrics) else "",skipped)
@@ -65,7 +65,12 @@ internal fun Overview23(message:String,hot:Float,low:Float){
     if(latest==null){Text("Нет завершённых поездок. Запишите поездку или откройте «Сессии» для восстановления.");return}
     fun label(s:Snapshot23)=java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(s.date))
     Text("Последняя поездка • "+label(latest))
-    for(row in latest.metrics.cards(hot.toDouble(),low.toDouble())){
+    val findings=latest.metrics.cards(hot.toDouble(),low.toDouble()).sortedByDescending{it.flag.ordinal}
+    Text("Сначала проверить • "+findings.filter{it.flag==Flag.CHECK || it.flag==Flag.ALERT}.joinToString{it.title}.ifBlank{"нет отмеченных отклонений"})
+    Text("Личный профиль • до 20 последних записей",style=MaterialTheme.typography.titleMedium)
+    Text(latest.metrics.profile24(result.rows.drop(1).take(19).map{it.metrics}))
+    Text(latest.metrics.shaftLine())
+    for(row in findings){
         Card(Modifier.fillMaxWidth()){
             Column(Modifier.padding(12.dp)){
                 val color=when(row.flag){

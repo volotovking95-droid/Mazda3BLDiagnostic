@@ -239,7 +239,7 @@ private fun AssistantActions() {
 }
 
 
-private val plotLabels = linkedMapOf("gearEstimate" to "Передача ≈ (A4, −1 = R)", "motionGear" to "Передача ≈ (расчёт)", "load" to "Нагрузка, %", "maf" to "Воздух, г/с", "cycleMs" to "Цикл опроса, мс","ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
+private val plotLabels = linkedMapOf("shaftGap24" to "A4 • обороты минус расчёт при блокировке, об/мин","throttle" to "Дроссель, %","gearEstimate" to "Передача ≈ (A4, −1 = R)", "motionGear" to "Передача ≈ (расчёт)", "load" to "Нагрузка, %", "maf" to "Воздух, г/с", "cycleMs" to "Цикл опроса, мс","ecuVoltage" to "ЭБУ, В","adapterVoltage" to "Адаптер ELM, В","coolant" to "ОЖ, °C",
     "rpm" to "Обороты, об/мин", "speed" to "Скорость, км/ч", "stft" to "Коррекция STFT, %", "ltft" to "Коррекция LTFT, %", "iat" to "Впуск, °C",
     "fuelRate" to "Расход ЭБУ, л/ч", "estimatedLph" to "Расчёт по MAF, л/ч")
 

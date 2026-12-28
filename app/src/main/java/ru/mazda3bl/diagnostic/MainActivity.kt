@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs = remember { getSharedPreferences("diagnostic_settings", MODE_PRIVATE) }
+            Backup24()
             var nightMode by remember { mutableStateOf(prefs.getBoolean("night", true)) }
             LaunchedEffect(nightMode) { prefs.edit().putBoolean("night", nightMode).apply() }
             MaterialTheme(colorScheme = if (nightMode) darkColorScheme() else lightColorScheme()) {
@@ -275,6 +276,12 @@ private fun DiagnosticScreen(
     val autoLink=remember { AutoLink23() }
     var linkNote by remember { mutableStateOf("") }
     var adapterCheck by remember { mutableStateOf("") }
+    var eco24 by remember { mutableStateOf(settings.getBoolean("eco24",false)) }
+    var ambient24 by remember { mutableStateOf(settings.getBoolean("ambient24",false)) }
+    var aux24 by remember { mutableStateOf(settings.getString("aux24","maf") ?: "maf") }
+    val extra24=remember { linkedMapOf("maf" to "ДМРВ, г/с","ltft" to "LTFT, %","stft" to "STFT, %","throttle" to "Дроссель, %","load" to "Нагрузка, %","ecuVoltage" to "ЭБУ, В","none" to "Скрыть") }
+    var monitors24 by remember { mutableStateOf("") }
+    var readiness by remember { mutableStateOf("") }
     var showRange by remember { mutableStateOf(settings.getBoolean("showRange",true)) }
     var showAtf by remember { mutableStateOf(settings.getBoolean("showAtf",true)) }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
@@ -319,7 +326,7 @@ private fun DiagnosticScreen(
         if (!hasPermission()) { requestPermission(); return }
         try {
             devices = adapter?.bondedDevices?.sortedBy { it.name ?: it.address }?.toList() ?: emptyList()
-            selected = devices.firstOrNull { (it.name ?: "").contains("OBD", true) || (it.name ?: "").contains("ELM", true) }
+            selected = devices.firstOrNull { it.address==settings.getString("device24",null) } ?: devices.firstOrNull { (it.name ?: "").contains("OBD", true) || (it.name ?: "").contains("ELM", true) || it.name.orEmpty().contains("vLinker",true) }
                 ?: devices.firstOrNull()
             log = if (devices.isEmpty()) "Нет сопряжённых устройств. Сначала выполни сопряжение в настройках Bluetooth Android." else
                 "Найдено сопряжённых устройств: ${devices.size}."
@@ -441,7 +448,9 @@ private fun DiagnosticScreen(
             }
             // Keep slower requests out of the same ELM327 cycle.
             if (pollCycle % 10 == 2) {
-                val monitor = readPid("01").takeIf { it.size >= 4 }?.firstOrNull()
+                val statusBytes=readPid("01")
+                readiness=readiness24(statusBytes)
+                val monitor = statusBytes.takeIf { it.size >= 4 }?.firstOrNull()
                 mil = monitor?.let { (it and 128) != 0 }
                 values.remove("confirmedCount")
                 monitor?.let {
@@ -667,11 +676,19 @@ private fun DiagnosticScreen(
         if (cause.size >= 3 && cause[0] == 0 && (cause[1] != 0 || cause[2] != 0)) {
             val code = "PCBU"[cause[1] shr 6].toString() + (cause[1] shr 4 and 3) + String.format(java.util.Locale.US, "%01X%02X", cause[1] and 15, cause[2])
             val lines = mutableListOf("Стоп-кадр $code (00)")
+            val frame24=mutableMapOf<String,Double>()
             for ((pid, label) in frameLabels) {
                 val b = decodeHexResponse(command("02${pid}00"), "42", pid)
+                if(b.firstOrNull()==0) when(pid){
+                    "0C" -> if(b.size>=3) frame24[pid]=(b[1]*256+b[2])/4.0
+                    "0D" -> if(b.size>=2) frame24[pid]=b[1].toDouble()
+                    "06","07" -> if(b.size>=2) frame24[pid]=(b[1]-128)*100.0/128
+                }
                 frameValue(pid, b)?.let { lines.add("$label: $it") }
             }
             if (lines.size == 1) lines.add("Параметры кадра не получены")
+            lines.add(frameHint24(code,frame24))
+            lines.add("Проверить • "+dtcInfo(code).checks)
             freezeFrame = lines.joinToString("\n")
         }
         saveSessionSample(false, (storedDtcs.map { "DTC_stored_$it" } + pendingDtcs.map { "DTC_pending_$it" } + permanentDtcs.map { "DTC_permanent_$it" }).associateWith { 1.0 })
@@ -803,6 +820,7 @@ private fun DiagnosticScreen(
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
         if (connecting || connected) return
         confirmedIdle = false
+        monitors24="";readiness=""
         adapterCheck = ""
         autoLink.reset()
         linkNote=""
@@ -836,6 +854,7 @@ private fun DiagnosticScreen(
             try {
                 status = "Подключение…"
                 log = "Открываю Bluetooth SPP-соединение с ${device.name ?: device.address}."
+                settings.edit().putString("device24",device.address).apply()
                 val newSocket=device.createRfcommSocketToServiceRecord(SPP_UUID)
                 socket=newSocket
                 val watchdog=launch(Dispatchers.IO){
@@ -898,7 +917,7 @@ private fun DiagnosticScreen(
                         if (isActive && connected) pollOnce()
                         // Команды ELM327 сами задают длительность цикла. Небольшая пауза
                         // нужна только после серии ошибок, чтобы не забивать Bluetooth-буфер.
-                        if (isActive && connected && consecutiveFailures >= 3) delay(300)
+                        if (isActive && connected && consecutiveFailures >= 3) delay(300) else if(eco24) delay(100)
                     }
                 }
                 connecting = false
@@ -1054,8 +1073,10 @@ private fun DiagnosticScreen(
     VoiceWarning(listOfNotNull(if(hot) "Высокая температура охлаждающей жидкости" else null,
         if(low) "Низкое напряжение" else null).joinToString(". "))
     UpdateNotice(settings)
+    val brightness24=light24(ambient24 && (road.active || fullDashboard || selectedTab==0),dashboardBrightness)
+    val extraReading=if(!connected || demoMode || aux24=="none") "" else extra24[aux24].orEmpty()+" • "+(readings[aux24]?.let{"%.2f".format(it)} ?: "—")
     if (road.active) {
-        RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
+        RecordingConsole(road,brightness24,MazdaBL.capacity(tank))
         return
     }
     DisposableEffect(fullDashboard, landscapeDashboard, activity) {
@@ -1086,10 +1107,11 @@ private fun DiagnosticScreen(
                 coolant = if (demo) when(demoScenario) { 1 -> -10.0; 2 -> 115.0; 3 -> null; else -> 90.0 } else coolant.removeSuffix(" °C").toDoubleOrNull(),
                 fuelLevel = if (demo) demoFuel.toDouble() else fuelLevel, odometer = if (demo) 184250.0 else odometer,
                 gear = if (demo) simulatedGear else currentGear,
-                brightness = dashboardBrightness,
+                brightness = brightness24,
                 consumption = instantFuelDisplay(if (demo) when(demoScenario) { 3 -> null; 1 -> 1.5; else -> 0.8 + demoSpeed*0.065 } else readings["fuelRate"], if (demo) null else readings["fuelMaf"], actualRpm, actualSpeed),
                 modifier = Modifier.fillMaxWidth().weight(1f), demoSweep = demo
             )
+            if(extraReading.isNotBlank()) Text(extraReading,color=Color.White)
             if (hotAlert || lowAlert) Text(listOfNotNull(if(hotAlert) "Высокая температура ОЖ" else null,if(lowAlert) "Низкое напряжение" else null).joinToString(" • "), color = androidx.compose.ui.graphics.Color(0xFFFF414A))
             Text(if (demo) "ДЕМО • не данные автомобиля" else if (connected) "OBD" else "OFFLINE", color = androidx.compose.ui.graphics.Color.White)
         }
@@ -1134,6 +1156,7 @@ private fun DiagnosticScreen(
                     )
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
                     Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Здоровье",fontSize=11.sp) })
+                    Tab(selected=selectedTab==6,onClick={selectedTab=6},text={Text("Сервис",fontSize=11.sp)})
                 }
             }
             if (selectedTab == 0) {
@@ -1191,7 +1214,7 @@ private fun DiagnosticScreen(
                         odometer = if (demoMode && !connected) 184250.0 else odometer,
                         fuelRate = if (demoMode && !connected) (if (demoScenario == 3) null else if (demoScenario == 1) 1.5 else 0.8 + demoSpeed * 0.065) else if (connected) readings["fuelRate"] else null,
                         maf = if (connected) readings["fuelMaf"] else null,
-                        brightness = dashboardBrightness,
+                        brightness = brightness24,
                         onBrightnessChange = { dashboardBrightness = it },
                         demoFault = if (demoMode && !connected) demoScenario else 0,
                         mil = if (demoActive) demoScenario == 5 else if(connected) mil else null,
@@ -1202,7 +1225,17 @@ private fun DiagnosticScreen(
                     }
                     var showWarnings by remember { mutableStateOf(false) }
                     OutlinedButton(onClick = { showWarnings = !showWarnings }) { Text("Настройки приборов и предупреждений") }
+                    if(extraReading.isNotBlank()) Text(extraReading)
                     if (showWarnings) {
+                        Row {Switch(checked=ambient24,onCheckedChange={ambient24=it;settings.edit().putBoolean("ambient24",it).apply()});Text("Автояркость по датчику света")}
+                        Row {Switch(checked=eco24,onCheckedChange={eco24=it;settings.edit().putBoolean("eco24",it).apply()});Text("Экономия • пауза 100 мс в обычном опросе")}
+                        var choose24 by remember {mutableStateOf(false)}
+                        Box {
+                            OutlinedButton(onClick={choose24=true}){Text("Доп. прибор • "+extra24[aux24])}
+                            DropdownMenu(expanded=choose24,onDismissRequest={choose24=false}){
+                                extra24.forEach{(key,title)->DropdownMenuItem(text={Text(title)},onClick={aux24=key;settings.edit().putString("aux24",key).apply();choose24=false})}
+                            }
+                        }
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Switch(checked = showRange, onCheckedChange = { showRange = it })
                             Text("Запас хода под уровнем топлива")
@@ -1237,6 +1270,9 @@ private fun DiagnosticScreen(
                         tank, { saveTank(it) },
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
+            } else if(selectedTab==6){
+                item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ Service24() } }
+                item { Column { Updates24() } }
             } else if (selectedTab == 5) {
                 item { if(connected && linkNote.isNotEmpty()) Text(linkNote) }
                 item { Column { Overview23(road.message,warningTemp,warningVoltage) } }
@@ -1348,6 +1384,23 @@ private fun DiagnosticScreen(
                 }
                 item { VehicleModulesScreen(results = moduleResults, onExtended = { scope.launch { scanStandardCanAddresses(true) } }, adapterConnected = connected, adapterStatus = status, pidSupport = pidSupport, ecuResponses = ecuResponses, discoveryStatus = discoveryStatus, discovering = discovering || readingCodes || connecting, onDiscover = { scope.launch { discoverObdResponders() } }, pcmResponding = rpm != "--" || speed != "--" || coolant != "--", addressedResponses = addressedResponses, onAddressScan = { scope.launch { scanStandardCanAddresses() } }) }
             } else if (selectedTab == 1) {
+                if(connected) item {
+                    Column {
+                        Text("Экологические мониторы",style=MaterialTheme.typography.titleMedium)
+                        Text(readiness.ifBlank{"Ожидание PID 01"})
+                        OutlinedButton(enabled=!readingCodes && !discovering && !connecting,onClick={
+                            scope.launch {
+                                codeOperation {
+                                    monitors24="Чтение тестов…"
+                                    monitors24=try{ inspect24{command(it)} }
+                                    catch(e:CancellationException){throw e}
+                                    catch(e:Exception){"Опрос прерван • "+e.javaClass.simpleName}
+                                }
+                            }
+                        }){Text("Mode 06 и датчики O₂ • на стоянке")}
+                        if(monitors24.isNotBlank()) Text(monitors24)
+                    }
+                }
             item {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1365,7 +1418,7 @@ private fun DiagnosticScreen(
                                 devices.forEach { device ->
                                     DropdownMenuItem(
                                         text = { Text("${device.name ?: "Без имени"} (${device.address})") },
-                                        onClick = { selected = device; expanded = false }
+                                        enabled=!connected && !connecting, onClick = { selected = device; settings.edit().putString("device24",device.address).apply(); expanded = false }
                                     )
                                 }
                             }
@@ -1378,7 +1431,8 @@ private fun DiagnosticScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else if(recordOnConnect) "Подключить и записать" else "Подключить") }
                         }
-                        Text("Состояние: $status") 
+                        Text("Состояние: $status")
+                        Text("Bluetooth Classic SPP • ELM327 / совместимый vLinker. Протокол выбирает адаптер. Переключение MS-CAN не подтверждено.",style=MaterialTheme.typography.bodySmall) 
                         HorizontalDivider()
                         Text("Сбор данных для диагностики",style=MaterialTheme.typography.titleMedium)
                         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {

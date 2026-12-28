@@ -140,6 +140,7 @@ internal class TripReview {
         addAll(breakdown.lines())
         add(metrics23.launchLine())
         add(metrics23.transmission())
+        add(metrics23.shaftLine())
         metrics23.warmup()?.let{add(it)}
         firstTemp?.let { add("ОЖ в начале и конце • ${it.toInt()} → ${endTemp?.toInt()} °C") }
         voltageMin?.let { add("Минимум по ЭБУ • %.2f В за запись".format(it)) }

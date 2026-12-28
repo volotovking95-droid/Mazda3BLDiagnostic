@@ -28,6 +28,15 @@ internal class Review23 {
     private var coolN=0
     private var voltageN=0
     private var runningMin:Double?=null
+    private var shaftPairs=0
+    private var shaftDelta=0.0
+    private var mafN=0
+    private var mafSum=0.0
+    private var throttleN=0
+    private var throttleSum=0.0
+    private var roadN=0
+    private var roadSum=0.0
+    private var launchTemp:Double?=null
     private var lastGear=0
     private var lastGearAt=-1L
     private var lastSpeed=0.0
@@ -80,6 +89,7 @@ internal class Review23 {
                     starterRpm=maxOf(starterRpm,rpm.toInt())
                     if(volts!=null) low=minOf(low ?: volts,volts)
                 } else {
+                    launchTemp=latestCool?.takeIf{t-coolTime in 0L..15000L}
                     fired=t;baseline=offV;minimum=low;after=null
                     latestStart=if(crank>=0) "От первого замера прокрутки до 500 об/мин: ${t-crank} мс • пик до запуска $starterRpm об/мин" else "Запуск между замерами, прокрутка не измерена"
                     lastOff=-1
@@ -88,12 +98,15 @@ internal class Review23 {
         } else if(speed!=null && speed>0) lastOff=-1
         val warm=(latestCool ?: -40.0)>=75 && t-coolTime in 0L..15000L
         if(warm && closed && speed==0.0 && rpm!=null && rpm in 500.0..1200.0){
+            v["maf"]?.takeIf{it>0 && it.isFinite()}?.let{mafSum+=it;mafN++}
+            v["throttle"]?.takeIf{it in 0.0..100.0}?.let{throttleSum+=it;throttleN++}
             engineN++;engineSum+=rpm;engineSquare+=rpm*rpm
             v["ltft"]?.takeIf{it in -100.0..100.0}?.let {
                 trimN++;trimSum+=it
                 if(abs(it)>15) trimOutside++
             }
         }
+        if(warm && closed && speed!=null && rpm!=null && speed>=30 && rpm in 1200.0..3500.0) v["ltft"]?.takeIf{it in -100.0..100.0}?.let{roadSum+=it;roadN++}
         if(speed==null || rpm==null || speed==0.0 || rpm<500){lastGear=0;return}
         val g=v["gearEstimate"] ?: return
         if(g !in 1.0..4.0 || g!=g.toInt().toDouble()){lastGear=0;return}
@@ -103,6 +116,10 @@ internal class Review23 {
                 if(g>lastGear) up++ else down++
                 widest=maxOf(widest,t-lastGearAt)
             } else if(speed>=30 && abs(speed-lastSpeed)<=2){
+                if(g>=3 && speed>=50){
+                    val expected=MazdaBL.shaftRpm(speed,MazdaBL.forward[g.toInt()-1])
+                    shaftPairs++;shaftDelta+=abs(rpm-expected)
+                }
                 steady++
                 if(rpm-lastRpm>=500) flares++
             }
@@ -111,6 +128,40 @@ internal class Review23 {
     }
 
     private fun fmt(v:Double?)=v?.let{"%.2f".format(it)} ?: "—"
+    fun shaftLine()=if(shaftPairs>0) "3–4-я передача при ровной скорости от 50 км/ч • среднее абсолютное расхождение с расчётом при блокировке %.0f об/мин, пар %d. Состояние блокировки не считано.".format(shaftDelta/shaftPairs,shaftPairs) else "Для сравнения с расчётом при блокировке нужны пары A4 на 3–4-й передаче от 50 км/ч."
+    fun profile24(old:List<Review23>)=buildList<String>{
+        fun metric(name:String,units:String,limit:Double,get:(Review23)->Double?){
+            val x=get(this@Review23) ?: return
+            val h=old.mapNotNull(get).take(10)
+            val reference=if(h.size>=3) {
+                val a=h.sorted()
+                val median=(a[a.size/2]+a[(a.size-1)/2])/2
+                val trend=if(h.take(3).asReversed().plus(x).zipWithNext().all{abs(it.second)>abs(it.first)} && abs(x)-abs(h[2])>=limit) " • растёт 3 поездки подряд" else ""
+                " • медиана %.2f по %d поездкам, Δ %+.2f".format(median,h.size,x-median)+trend
+            } else " • для базы ещё ${3-h.size}"
+            add(name+" %.2f ".format(x)+units+reference)
+        }
+        metric("Холостой ход","об/мин",100.0){if(it.engineN>=10) it.engineSum/it.engineN else null}
+        metric("ДМРВ","г/с",0.5){if(it.mafN>=3) it.mafSum/it.mafN else null}
+        metric("Дроссель","%",2.0){if(it.throttleN>=3) it.throttleSum/it.throttleN else null}
+        metric("LTFT","%",4.0){if(it.trimN>=5) it.trimSum/it.trimN else null}
+        if(trimN>=5 && roadN>=5 && trimSum/trimN>10 && trimSum/trimN-roadSum/roadN>=8)
+            add("Положительная LTFT на месте выше дорожной. Проверьте герметичность впуска и показания ДМРВ. Подсос не подтверждён.")
+        if(warmSeconds!=null && firstCool!=null){
+            val similar=old.filter{it.firstCool!=null && abs(it.firstCool!!-firstCool!!)<=5}.mapNotNull{it.warmSeconds}
+            if(similar.size>=3){
+                val base=similar.sorted()[similar.size/2]
+                add("До 75 °C • ${warmSeconds} с, обычно $base с при близкой начальной температуре."+
+                    if(warmSeconds!!>base*1.5) " Сравните маршрут и отопление, проверьте термостат при повторении." else "")
+            }
+        }
+        val starts=(listOf(this@Review23)+old).filter{it.minimum!=null && it.launchTemp!=null}
+        val frost=starts.filter{it.launchTemp!!<0}.mapNotNull{it.minimum}
+        val mild=starts.filter{it.launchTemp!!>=15}.mapNotNull{it.minimum}
+        if(frost.isNotEmpty() && mild.isNotEmpty())
+            add("Средний минимум при прокрутке • ОЖ ниже 0 °C %.2f В (%d), от 15 °C %.2f В (%d).".format(frost.average(),frost.size,mild.average(),mild.size))
+        if(isEmpty()) add("Для профиля нужны сопоставимые прогретые поездки. Накопите минимум три записи с замерами на стоянке.")
+    }.joinToString("\n")
     fun launchLine():String {
         val drop=baseline?.let { base -> minimum?.let { base-it } }
         return if(latestStart.isEmpty()) "Запуск с неподвижного состояния не зафиксирован" else

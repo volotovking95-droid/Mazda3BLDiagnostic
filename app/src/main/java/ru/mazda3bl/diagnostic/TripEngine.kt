@@ -155,13 +155,15 @@ internal class TripEngine(
                 if(slowLink && index%5 in 1..2) requests.take(2) + requests.drop(2).filter { it=="10" || it=="5E" || it=="A4" }
                 else requests
             }
-            for(pid in cycle) {
+            val requests24=if(!fastStart && !slowLink && index%10==3 && 0x11 in supported && "11" !in cycle) cycle+"11" else cycle
+            for(pid in requests24) {
                 if ((pid=="A4" && clock()<retryA4) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
-                val decoded=tripDecode(pid,b)
+                val decoded=if(pid=="11" && b.isNotEmpty()) mapOf("throttle" to b.first()*100.0/255.0) else tripDecode(pid,b)
                 if (retry.observe(pid,decoded.isNotEmpty(),clock()))
                     event("PID $pid • пауза на 60 с после повторных пропусков")
                 if (pid=="01") {
+                    if(b.size>=4 && index<30) event(readiness24(b))
                     current.remove("mil")
                     current.remove("confirmedCount")
                 }
@@ -193,6 +195,9 @@ internal class TripEngine(
             val speed=fresh["speed"]
             if(speed==null || speed==0.0 || rpm==null || rpm==0.0 || now-directTime>2200) direct=null
             if(direct==null) { current.remove("gearEstimate"); current.remove("gearRatio"); fresh.remove("gearEstimate"); current.remove("gearStatusRaw"); current.remove("gearFlags") }
+            val selectedGear=fresh["gearEstimate"]?.toInt()
+            if(selectedGear!=null && selectedGear in 1..4 && speed!=null && speed>=30 && rpm!=null && rpm>=500)
+                fresh["shaftGap24"]=rpm-MazdaBL.shaftRpm(speed,MazdaBL.forward[selectedGear-1])
             val estimated=motion.update(rpm,speed,now)
             val gear=direct ?: estimated
             if(direct==null && estimated!=null) fresh["motionGear"]=estimated.drop(1).toDouble()
