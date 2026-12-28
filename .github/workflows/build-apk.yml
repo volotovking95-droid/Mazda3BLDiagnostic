@@ -110,3 +110,58 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  upgrade:
+    needs: build
+    if: contains(github.event.head_commit.message, '[android15]')
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52243599852
+          name: Mazda3BLDiagnostic-debug-apk
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          name: Mazda3BLDiagnostic-debug-apk
+          path: current
+      - uses: android-actions/setup-android@v3
+      - name: Boot API 35 and verify in-place update
+        run: |
+          set -eu
+          sudo setfacl -m u:"$USER":rw /dev/kvm
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > /tmp/emu.log 2>&1 &
+          timeout 180 adb wait-for-device
+          timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell wm size 1080x2400
+          adb shell wm density 420
+          adb shell input keyevent 82
+          pkg=ru.mazda3bl.diagnostic
+          adb install old/app-debug.apk
+          adb shell am start -W "$pkg/.MainActivity"
+          sleep 5
+          adb shell run-as "$pkg" touch upgrade_marker
+          adb install -r current/app-debug.apk
+          adb shell run-as "$pkg" ls upgrade_marker
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.26.0'
+          adb shell am start -W "$pkg/.MainActivity"
+          mkdir shots
+          for rotation in 0 1; do
+            adb shell wm user-rotation lock "$rotation"
+            sleep 7
+            adb shell pidof "$pkg"
+            adb exec-out screencap -p > shots/view"$rotation".png
+            adb shell dumpsys meminfo "$pkg" | grep TOTAL
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api35-shots
+          path: shots

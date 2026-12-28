@@ -29,7 +29,7 @@ class Stability26Test {
             assertEquals("41 0D 28",readElmFrame(slow,100){t++})
             for(data in listOf("","41 0D","a".repeat(32769)+">")){
                 try {
-                    readElmFrame(data.byteInputStream(),50){t+=if(data.length>100)1L else 10L}
+                    readElmFrame(data.byteInputStream(),50){t+=if(data.length>100)1L else 10L; t}
                     fail("Invalid frame")
                 } catch(_:IOException){}
             }
