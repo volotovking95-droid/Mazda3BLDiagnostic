@@ -610,7 +610,9 @@ private fun DiagnosticScreen(
                     val address = id.toString(16).uppercase()
                     discoveryStatus = "Чтение числа DTC • $name ($address)"
                     check(command("ATSH$address").contains("OK", true))
-                    val result = readModuleDetails(id) { command(it) }
+                    val initial31 = readModuleDetails(id) { command(it) }
+                    val result = if(id==0x7E1 && !initial31.startsWith("DTC:"))
+                        initial31+" • "+retry31{command(it)} else initial31
                     moduleResults = moduleResults + (name to result)
                 }
             } else for (id in 0x7E0..0x7E7) {
@@ -1035,6 +1037,7 @@ private fun DiagnosticScreen(
     var fullDashboard by remember { mutableStateOf(false) }
     var landscapeDashboard by remember { mutableStateOf(false) }
     val activity = context as? android.app.Activity 
+    val notifyPermission31=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
     fun startRoad() {
         if (TripService.state.value.active || connecting || readingCodes || discovering) return
         val device=selected
@@ -1049,12 +1052,15 @@ private fun DiagnosticScreen(
                 TripService.finishing=false
                 TripService.state.value=TripState(active=true,message="Запуск…")
                 context.startForegroundService(intent)
+                if(android.os.Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    runCatching { notifyPermission31.launch(Manifest.permission.POST_NOTIFICATIONS) }
             } catch(e:Exception) {
                 TripService.state.value=TripState(message="Ошибка запуска: ${e.javaClass.simpleName}")
             }
         }
     }
     val road by TripService.state.collectAsState()
+    DraftPrompt31(context,road.active)
 
     val hot=if(road.active) (road.values["coolant"] ?: -40.0)>=warningTemp else connected && !demoMode && hotAlert
     val low=if(road.active) (road.values["rpm"] ?: 0.0)>=500 && (road.values["ecuVoltage"] ?: 100.0)<warningVoltage else connected && !demoMode && lowAlert
@@ -1411,22 +1417,22 @@ private fun DiagnosticScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(enabled=!connected && !connecting, onClick = { loadPaired() }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
                             Button(
-                                onClick = { if (connected) disconnect() else connect() },
+                                onClick = { if (connected) disconnect() else startRoad() },
                                 enabled = !connecting && (connected || selected != null),
                                 modifier = Modifier.weight(1f)
-                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
+                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить и записывать") }
                         }
                         Text("Состояние: $status")
                         Text("Bluetooth Classic SPP • ELM327 / совместимый vLinker. Протокол выбирает адаптер. Переключение MS-CAN не подтверждено.",style=MaterialTheme.typography.bodySmall) 
                         HorizontalDivider()
-                        Text("Сбор данных для диагностики",style=MaterialTheme.typography.titleMedium)
+                        Text("Фоновая запись поездки",style=MaterialTheme.typography.titleMedium)
                         UpdateSwitch(settings)
 
-                        Text("Выберите адаптер. Для записи запуска включите зажигание на стоянке. Дождитесь записи до начала движения. Режим использует отдельное соединение вместо Live.",style=MaterialTheme.typography.bodySmall)
-                            Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connecting && !readingCodes && !discovering,onClick={startRoad()}) { Text("Записать диагностику в ZIP") }
+                        Text("После подключения запись продолжается при выключенном экране. После остановки двигателя и 45 с нулевых оборотов появится вопрос о сохранении. При потере связи ожидание до 3 минут.",style=MaterialTheme.typography.bodySmall)
+                            Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connected && !connecting && !readingCodes && !discovering,onClick={connect()}) { Text("Только диагностика без фоновой записи") }
 
 
-                        Text("Внутри ZIP: параметры, отчёт и журнал обмена. При запуске текущая CSV-сессия завершается. Запись хранится на телефоне.",style=MaterialTheme.typography.bodySmall)
+                        Text("Для опроса блоков выберите только диагностику. При фоновой записи архив создаётся после подтверждения. Текущая CSV-сессия завершается.",style=MaterialTheme.typography.bodySmall)
                         RoadExports(road.message)
                         HorizontalDivider()
                         Text("Мониторинг в реальном времени", style = MaterialTheme.typography.titleSmall)

@@ -85,8 +85,18 @@ internal class TripEngine(
         if(modules) deferredScan=true
         if(modules && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0) {
             deferredScan=false
+            var retry31Needed=false
             scanModules(ask,{name,result -> event("$name • $result")
+                if(name.startsWith("TCM") && !result.startsWith("DTC:"))retry31Needed=true
                 advice30(result).takeIf{it.isNotBlank()}?.let{event(it)}},{event("Сбой восстановления CAN")})
+            if(retry31Needed && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0){
+                try{
+                    if(ask("ATH1").trim()=="OK")event(retry31(ask))
+                }finally{
+                    val reset=ask("ATSH7DF")
+                    if(ask("ATH0").trim()!="OK" || reset.trim()!="OK")throw IOException("CAN restore")
+                }
+            }
         }
     }
 
@@ -285,9 +295,9 @@ internal class TripEngine(
                                 val raw=ask("22"+did).replace(" ","").trim().uppercase()
                                 val n=if(did=="1E1C")4 else 2
                                 if(!Regex("62"+did+"[0-9A-F]{$n}").matches(raw)){
-                                    event("PCM $did • повторный ответ не подтверждён, опрос приостановлен")
-                                    probe30=false
-                                    break
+                                    event("PCM $did • повторный ответ не подтверждён, повтор через 60 с")
+                                    next30=now+60000L
+                                    continue
                                 }
                                 event("PCM $did • сырой ответ ${raw.takeLast(n)} на стоянке • $rpm об/мин • назначение не подтверждено")
                             }

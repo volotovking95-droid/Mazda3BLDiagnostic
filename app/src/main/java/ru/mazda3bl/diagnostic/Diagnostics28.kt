@@ -51,7 +51,10 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
     Text("Поддержка и состояние опций на этой машине пока неизвестны.")
     Locks29()
     Text("Дополнительные настройки • зависят от комплектации",style=MaterialTheme.typography.titleMedium)
-    Text("Повторное запирание после отпирания с ключа • 30, 60 или 90 с. Также возможны настройка сигнала при двойном запирании и громкости сигналов бесключевого доступа. Требуют проверки по рынку и блоку. Mazda USA, раздел 10.")
+    Text("Свет салона • задержка после закрытия дверей 7,5 / 15 / 30 / 60 с при поддержке BCM.")
+    Text("Автосвет • чувствительность при наличии датчика и режима AUTO.")
+    Text("Бесключевой доступ AKE • повторная блокировка через 30 / 60 / 90 с при поддержке блока.")
+    Text("Ниже перечислены варианты для проверки. Наличие ответа BCM или IC не подтверждает возможность кодирования.")
     Text("Диагностика блоков",style=MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth()){
         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){

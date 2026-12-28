@@ -53,7 +53,7 @@ class TripService : Service() {
         var engine:TripEngine?=null
         var reason="Поездка завершена"
         try {
-            val files=TripFiles(File(noBackupFilesDir,"road/trip_${System.currentTimeMillis()}"))
+            val files=TripFiles(File(draft31(this@TripService),"trip_${System.currentTimeMillis()}"))
             File(files.dir,"recording").writeText("open")
             val recorder=TripEngine(files,{clock()},{ state.value=it })
             recorder.pauseMs=getSharedPreferences("road_tools",0).getInt("pause",0).coerceIn(0,400).toLong()
@@ -104,18 +104,13 @@ class TripService : Service() {
             closeConnection()
             try { engine?.summary(reason) } catch(_:Exception) { reason="Не удалось записать сводку" }
             val n=engine?.count ?: 0
-            if(n>0)runCatching{engine?.let{MazdaWidget.publish(this@TripService,it.widget25())}}
-            val result = engine?.let { recorder ->
-                state.value=TripState(active=true,message="Подготовка ZIP…",count=n)
-                try {
-                    val archive=TripArchive.prepare(recorder.storage.dir,cacheDir)
-                    File(recorder.storage.dir,"recording").delete()
-                    if(n>0) "ZIP готов"+backupTrip(this@TripService,archive) else "ZIP готов • проверьте соединение с ЭБУ"
-                } catch (_:Exception) {
-                    "Не удалось создать ZIP. Повторите в разделе «Сессии»."
-                }
-            }.orEmpty()
-            state.value=TripState(message="$reason • циклов с данными: $n\n$result",count=n)
+            val dir=engine?.storage?.dir
+            if(dir!=null && dir.isDirectory){
+                if(n>0)runCatching{File(dir.parentFile,dir.name+".widget").writeText(engine!!.widget25())}
+                File(dir,"recording").delete()
+                runCatching{notify31(this@TripService)}
+            }
+            state.value=TripState(message="$reason • циклов с данными: $n",count=n)
             stopSelf()
         }
     }
