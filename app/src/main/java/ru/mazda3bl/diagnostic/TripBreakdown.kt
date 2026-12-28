@@ -10,6 +10,9 @@ internal fun moduleSummary(results:Map<String,String>):String {
 
 internal class TripBreakdown {
     private data class Point(val t:Long,val speed:Double,val rate:Double,val estimated:Boolean)
+    val windows=Distance25()
+    var coveredKm=0.0
+        private set
     private var prev:Point?=null
     private var temp:Double?=null
     private var tempAt=-1L
@@ -59,6 +62,9 @@ internal class TripBreakdown {
         covered+=dt
         if(p.estimated || current.estimated) estimatedMs+=dt
         val liters=(rate+p.rate)*dt/7200000.0
+        val km=(p.speed+s)*dt/7200000.0
+        coveredKm+=km
+        windows.add(km,liters)
         when {
             s==0.0 && p.speed==0.0 -> stoppedFuel+=liters
             s>0 && p.speed>0 -> {

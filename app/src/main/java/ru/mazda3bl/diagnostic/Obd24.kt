@@ -51,17 +51,18 @@ internal suspend fun inspect24(ask:suspend(String)->String):String{
     val lines=mutableListOf(readiness24(payload24(ask("0101"),"4101")))
     val protocol=ask("ATDPN").trim().uppercase().removePrefix("A")
     if(protocol !in listOf("6","7","8","9")) return lines.joinToString()+"\nMode 06 • CAN не подтверждён"
-    for(page in listOf(0,32)){
+    for(page in 0..160 step 32){
         if(!stopped()) return lines.joinToString("\n")+"\nОпрос остановлен"
         val id="%02X".format(page)
         val mask=payload24(ask("06$id"),"46$id")
         if(mask.size!=4){lines.add("Mode 06 • карта $id недоступна");break}
         val supported=(0..30).filter{mask[it/8] and (128 shr (it%8))!=0}.map{it+page+1}
         lines.add("Доступные MID • "+supported.joinToString{"%02X".format(it)}.ifBlank{"—"})
-        for(mid in supported.filter{it in listOf(1,2,33)}){
+        for(mid in supported.filter{it in listOf(1,2,33,162,163,164,165)}){
             if(!stopped()) return lines.joinToString("\n")+"\nОпрос остановлен"
             val code="%02X".format(mid)
-            lines.add(mode24(code,ask("06$code")))
+            val report=mode24(code,ask("06$code"))
+            lines.add(if(mid in 162..165) "Пропуски • цилиндр ${mid-161}, тест ЭБУ\n$report" else report)
         }
         if(mask[3] and 1==0) break
     }

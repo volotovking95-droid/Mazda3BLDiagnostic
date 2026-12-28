@@ -8,5 +8,9 @@
     android:exported="false" android:grantUriPermissions="true">
     <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/trip_paths"/>
 </provider>
+<receiver android:name=".MazdaWidget" android:label="Mazda • последняя поездка" android:exported="false">
+<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+<meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>
+</receiver>
 <service android:name=".TripService" android:foregroundServiceType="connectedDevice" android:exported="false"/>
 <activity android:name=".MainActivity" android:label="@string/mazda_launcher_name" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>

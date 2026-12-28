@@ -94,6 +94,7 @@ internal fun CompareTrips(dir:File,trips:List<File>) {
         }
     }
     Text(result)
+    other?.let{key(dir,it){Charts25(dir,it)}}
 }
 
 @Composable

@@ -88,6 +88,7 @@ class TripService : Service() {
                 catch(e:Exception) {
                     if(e !is IOException && e !is IllegalStateException) throw e
                     if(files.dir.usableSpace<16000000) { reason="Недостаточно места"; break }
+                    recorder.broken25()
                     recorder.event("Разрыв обмена: ${e.javaClass.simpleName}")
                     if(stop()) break
                     closeConnection()
@@ -103,6 +104,7 @@ class TripService : Service() {
             closeConnection()
             try { engine?.summary(reason) } catch(_:Exception) { reason="Не удалось записать сводку" }
             val n=engine?.count ?: 0
+            if(n>0)runCatching{engine?.let{MazdaWidget.publish(this@TripService,it.widget25())}}
             val result = engine?.let { recorder ->
                 state.value=TripState(active=true,message="Подготовка ZIP…",count=n)
                 try {

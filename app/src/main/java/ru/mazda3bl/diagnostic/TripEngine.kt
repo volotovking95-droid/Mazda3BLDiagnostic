@@ -6,13 +6,19 @@ import kotlin.math.max
 
 internal data class TripState(val active:Boolean=false, val message:String="", val count:Int=0,
     val values:Map<String,Double> = emptyMap(), val gear:String?=null, val drive:DriveLog=DriveLog(),
-    val elapsed:Long=0, val ready:Boolean=false, val pathKm:Double?=null, val motorMs:Long=0)
+    val elapsed:Long=0, val ready:Boolean=false, val pathKm:Double?=null, val motorMs:Long=0,val idle25:Long=0,val windows25:String="")
 
 internal class TripEngine(
     val storage: TripFiles, val clock:()->Long, val publish:(TripState)->Unit
 ) {
     private val quality=CycleQuality()
     private val review = TripReview()
+    private val incidents=Incident25(java.io.File(storage.dir.parentFile,"events-"+storage.dir.name+".csv")){event(it)}
+    private var ranges25=""
+    private var lastRanges=-2000L
+    fun broken25(){incidents.trigger(clock(),"LINK")}
+    fun widget25()="%.1f км • %.1f мин работы\n".format(review.distance,review.runningMs/60000.0)+"События связи: $failures • циклы: $count"
+
     var pauseMs=0L
     var count=0
     var drive=DriveLog()
@@ -156,10 +162,11 @@ internal class TripEngine(
                 else requests
             }
             val requests24=if(!fastStart && !slowLink && index%10==3 && 0x11 in supported && "11" !in cycle) cycle+"11" else cycle
-            for(pid in requests24) {
+            val requests25=if(!fastStart && !slowLink && index%3==0 && 0x49 in supported && "49" !in requests24)requests24+"49" else requests24
+            for(pid in requests25) {
                 if ((pid=="A4" && clock()<retryA4) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
-                val decoded=if(pid=="11" && b.isNotEmpty()) mapOf("throttle" to b.first()*100.0/255.0) else tripDecode(pid,b)
+                val decoded=if(pid=="49" && b.isNotEmpty())mapOf("acceleratorD" to b.first()*100.0/255.0) else if(pid=="11" && b.isNotEmpty()) mapOf("throttle" to b.first()*100.0/255.0) else tripDecode(pid,b)
                 if (retry.observe(pid,decoded.isNotEmpty(),clock()))
                     event("PID $pid • пауза на 60 с после повторных пропусков")
                 if (pid=="01") {
@@ -168,6 +175,10 @@ internal class TripEngine(
                     current.remove("confirmedCount")
                 }
                 fresh.putAll(decoded)
+                if(pid=="01" && b.size>=4){
+                    fresh["mil"]=if(b[0] and 128!=0)1.0 else 0.0
+                    fresh["confirmedCount"]=(b[0] and 127).toDouble()
+                }
                 tripPids[pid]?.let { current.remove(it) }
                 if(pid=="A4") {
                     misses=if(b.size<4) misses+1 else 0
@@ -226,6 +237,8 @@ internal class TripEngine(
             }
             quality.add(rpm,speed,now-start)
             storage.sample(now,fresh)
+            incidents.frame(now,fresh)
+            if(now-lastRanges>=2000){ranges25=review.windows25();lastRanges=now}
             if(rpm!=null || speed!=null) {
                 if(rpm!=null && speed!=null) count++
                 lastGood=now
@@ -245,7 +258,7 @@ internal class TripEngine(
                 else -> "Проверка данных…"
             }
             publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
-                review.distance.takeIf { review.speedMs>0 },review.runningMs))
+                review.distance.takeIf { review.speedMs>0 },review.runningMs,review.idleMs,ranges25))
             if(deferredScan && stopped && !stop()) {
                 event("Отложенная проверка после 8 с стоянки")
                 diagnostics({ask(it)},true)

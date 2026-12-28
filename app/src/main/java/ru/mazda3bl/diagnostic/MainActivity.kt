@@ -209,6 +209,8 @@ private fun DiagnosticScreen(
     var reconnectEnabled by remember { mutableStateOf(false) }
     var reconnectJob by remember { mutableStateOf<Job?>(null) }
     var exchangeLog by remember { mutableStateOf<List<String>>(emptyList()) }
+    val timing25=remember{Timing25()}
+    var profile25 by remember{mutableStateOf<String?>(null)}
     val rawHistory = remember { ExchangeHistory() }
     var checkReport by remember { mutableStateOf("") }
     var checkProgress by remember { mutableStateOf("") }
@@ -350,12 +352,14 @@ private fun DiagnosticScreen(
             requestCount--
             throw e
         } catch (e: Exception) {
+            timing25.add(cmd,android.os.SystemClock.elapsedRealtime()-started,false)
             transportFailures++
             exchangeLog = (exchangeLog + "$cmd → ОШИБКА: ${e.message}").takeLast(40)
             rawHistory.add(System.currentTimeMillis(),cmd,android.os.SystemClock.elapsedRealtime()-started,"Ошибка: ${e.message}")
             throw e
         }
         lastLatencyMs = android.os.SystemClock.elapsedRealtime() - started
+        timing25.add(cmd,lastLatencyMs,if(cmd.startsWith("01") && cmd.length==4) decodeHexResponse(response,"41",cmd.drop(2)).isNotEmpty() else response.contains("V",true))
         completedRequests++
         averageLatencyMs += (lastLatencyMs - averageLatencyMs) / completedRequests
                 if (response.contains("NO DATA", true) || response.isBlank()) noDataCount++
@@ -820,6 +824,7 @@ private fun DiagnosticScreen(
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
         if (connecting || connected) return
         confirmedIdle = false
+        timing25.clear();exchangeLog=emptyList();profile25=device.address
         monitors24="";readiness=""
         adapterCheck = ""
         autoLink.reset()
@@ -1157,6 +1162,7 @@ private fun DiagnosticScreen(
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
                     Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Здоровье",fontSize=11.sp) })
                     Tab(selected=selectedTab==6,onClick={selectedTab=6},text={Text("Сервис",fontSize=11.sp)})
+                    Tab(selected=selectedTab==7,onClick={selectedTab=7},text={Text("Инженер",fontSize=11.sp)})
                 }
             }
             if (selectedTab == 0) {
@@ -1225,8 +1231,11 @@ private fun DiagnosticScreen(
                     }
                     var showWarnings by remember { mutableStateOf(false) }
                     OutlinedButton(onClick = { showWarnings = !showWarnings }) { Text("Настройки приборов и предупреждений") }
+                    if(connected && !demoMode)Speak25(readings)
                     if(extraReading.isNotBlank()) Text(extraReading)
                     if (showWarnings) {
+                        var skin by remember { mutableIntStateOf(settings.getInt("skin25",0)) }
+                        TextButton(onClick={skin=(skin+1)%3;settings.edit().putInt("skin25",skin).apply()}){Text("Подсветка • "+listOf("Белая","Ледяная","Янтарная")[skin])}
                         Row {Switch(checked=ambient24,onCheckedChange={ambient24=it;settings.edit().putBoolean("ambient24",it).apply()});Text("Автояркость по датчику света")}
                         Row {Switch(checked=eco24,onCheckedChange={eco24=it;settings.edit().putBoolean("eco24",it).apply()});Text("Экономия • пауза 100 мс в обычном опросе")}
                         var choose24 by remember {mutableStateOf(false)}
@@ -1270,6 +1279,10 @@ private fun DiagnosticScreen(
                         tank, { saveTank(it) },
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
+            } else if(selectedTab==7){
+                item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Engineer25(timing25,exchangeLog,profile25 ?: settings.getString("device24",null),supportedPids,moduleResults,connected && !connecting)
+                } }
             } else if(selectedTab==6){
                 item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ ServiceBook() } }
                 item { Column { Updates24() } }
@@ -1657,7 +1670,7 @@ private fun DiagnosticScreen(
                         Text("Ошибок транспорта: $transportFailures | NO DATA / пусто: $noDataCount")
                         Text("Последний ответ: $lastLatencyMs мс | Среднее: ${averageLatencyMs.toLong()} мс")
                         Text("Время включает Bluetooth и обработку ELM327, а не только ЭБУ.", fontSize = 11.sp)
-                        TextButton(onClick = { rawHistory.clear(); requestCount = 0; transportFailures = 0; noDataCount = 0; lastLatencyMs = 0; averageLatencyMs = 0.0; completedRequests = 0; exchangeLog = emptyList() }, enabled = !connected && !connecting) { Text("Сбросить статистику") }
+                        TextButton(onClick = { rawHistory.clear();timing25.clear(); requestCount = 0; transportFailures = 0; noDataCount = 0; lastLatencyMs = 0; averageLatencyMs = 0.0; completedRequests = 0; exchangeLog = emptyList() }, enabled = !connected && !connecting) { Text("Сбросить статистику") }
                         exchangeLog.takeLast(40).forEach { Text(it, fontSize = 11.sp) }
                     }
                 }
@@ -1943,6 +1956,14 @@ internal fun MazdaIntegratedCluster(
     rpm: Double?, speed: Double?, coolant: Double?, fuelLevel: Double?, odometer: Double?, gear: String?,
     brightness: Float, consumption: String, modifier: Modifier = Modifier, demoSweep: Boolean = false
 ) {
+    val prefs25=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("diagnostic_settings",0)
+    var theme25 by remember{mutableIntStateOf(prefs25.getInt("skin25",0))}
+    DisposableEffect(prefs25){
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{p,k->if(k=="skin25")theme25=p.getInt("skin25",0)}
+        prefs25.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{prefs25.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
+    val color25=when(theme25){1->android.graphics.Color.rgb(138,222,255);2->android.graphics.Color.rgb(255,199,108);else->android.graphics.Color.rgb(244,247,250)}
     val sweep = remember { androidx.compose.animation.core.Animatable(0f) }
     var sweeping by remember { mutableStateOf(false) }
     LaunchedEffect(demoSweep) {
@@ -1965,9 +1986,9 @@ internal fun MazdaIntegratedCluster(
     Canvas(modifier.graphicsLayer { alpha = light.value }) {
         val w = size.width
         val h = size.height
-        val silver = androidx.compose.ui.graphics.Color(0xFFF2F2F2)
+        val silver = androidx.compose.ui.graphics.Color(color25)
         val dim = androidx.compose.ui.graphics.Color(0xFF89939E)
-        val white = androidx.compose.ui.graphics.Color(0xFFF7F9FC)
+        val white = androidx.compose.ui.graphics.Color(color25)
         val red = androidx.compose.ui.graphics.Color(0xFFFF414A)
         val blue = androidx.compose.ui.graphics.Color(0xFF42A5F5)
         val native = drawContext.canvas.nativeCanvas
@@ -2038,7 +2059,7 @@ internal fun MazdaIntegratedCluster(
                     val n = if (tach) (i/majorStep).toString() else ((i/majorStep)*20).toString()
                     // Keep the three-digit speed labels clear of the bezel and tick tips.
                     val lr = r * 0.852f
-                    val ink = if (high) android.graphics.Color.rgb(255,75,82) else android.graphics.Color.rgb(244,247,250)
+                    val ink = if (high) android.graphics.Color.rgb(255,75,82) else color25
                     val numberPaint = paint(ink, r * (if (tach) 0.200f else 0.170f), true)
                     numberPaint.setShadowLayer(r*0.023f,0f,0f,if(high) 0x77FF3030 else 0x66D5E9FF)
                     val limit = r * 0.245f
@@ -2497,7 +2518,7 @@ private fun ParameterRow(parameter: ReferenceParameter, value: Double?, eligible
     }
 }
 @Composable
-private fun SessionLineChart(points: List<Pair<Long, Double>>, comparison: List<Pair<Long, Double>>) {
+internal fun SessionLineChart(points: List<Pair<Long, Double>>, comparison: List<Pair<Long, Double>>) {
     var zoom by remember(points, comparison) { mutableStateOf(1f) }
     var pan by remember(points, comparison) { mutableStateOf(0f) }
     var cursor by remember(points, comparison) { mutableStateOf(0f) }

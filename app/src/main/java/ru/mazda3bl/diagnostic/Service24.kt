@@ -42,6 +42,7 @@ internal fun ServiceStats24(rows:List<Work24>){
     val prefs=remember{ctx.getSharedPreferences("service24",0)}
     var odo by remember{mutableStateOf(prefs.getString("odo","").orEmpty())}
     val current=odo.toIntOrNull()
+    Hours25(rows)
     val total=rows.sumOf{it.cost}/100.0
     OutlinedTextField(odo,{if(it.length<=7 && it.all(Char::isDigit)){odo=it;prefs.edit().putString("odo",it).apply()}},label={Text("Текущий пробег, км")},singleLine=true)
     Text("Обслуживание и ремонт • %.2f ₽ по указанным суммам".format(total))

@@ -16,6 +16,8 @@ import java.io.File
 @Composable
 internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
     val v=state.values
+    val ctx25=LocalContext.current
+    val price25=remember{ctx25.getSharedPreferences("diagnostic_settings",0).getString("price23","")?.replace(',','.')?.toDoubleOrNull()}
     var finishing by remember { mutableStateOf(TripService.finishing) }
     Surface(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -25,6 +27,9 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                 Text("Циклов с данными: ${state.count}  •  ${state.elapsed/60000} мин")
                 state.pathKm?.let { Text("Путь OBD • %.2f км".format(it)) }
                 if(state.motorMs>0) Text("Работа двигателя • %.1f мин".format(state.motorMs/60000.0))
+                if(state.motorMs>0)Text("На месте с двигателем • %.1f мин".format(state.idle25/60000.0))
+                if(state.windows25.isNotEmpty())Text(state.windows25)
+                if(state.drive.liters>0 && price25!=null && price25>0)Text("За учтённое топливо ≈ %.2f ₽".format(price25*state.drive.liters))
                 if(state.message=="Подготовка ZIP…") LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if(state.ready) Text("Запись активна. Экран можно заблокировать.")
                 else Text("Дождитесь статуса «Запись идёт» до начала движения.")
@@ -39,6 +44,7 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                     odometer=v["odometer"],gear=state.gear,brightness=brightness,
                     consumption=instantFuelDisplay(v["fuelRate"],usableMaf(v["maf"],v["fuelLoop"]?.toInt()),v["rpm"],v["speed"]),
                     modifier=Modifier.fillMaxWidth().height(390.dp))
+                Speak25(v)
                 Text(if(v["motionGear"]!=null) "≈ Передача рассчитана по оборотам и скорости для движения вперёд" else if(state.gear!=null) "≈ Передача по PID A4" else "Передача неизвестна")
                 Text("ОЖ: ${v["coolant"]?.toInt() ?: "—"} °C   •   ELM: ${v["adapterVoltage"] ?: "—"} В")
             }
@@ -165,6 +171,13 @@ internal fun RoadExports(message:String) {
             }
             Text(summary,style=MaterialTheme.typography.bodySmall)
             key(dir) {
+                IncidentExport25(dir)
+                var details25 by remember{mutableStateOf("")}
+                LaunchedEffect(dir){details25=withContext(Dispatchers.IO){runCatching{
+                    val r=TripReview.read(dir)
+                    r.windows25()+"\n"+r.dynamics25.report()
+                }.getOrDefault("Нет измерений")}}
+                Text(details25)
                 ReplayControls(dir,summary)
                 CompareTrips(dir,trips)
             }
@@ -176,7 +189,7 @@ internal fun RoadExports(message:String) {
             }
             var show by remember(dir) { mutableStateOf(false) }
             TextButton(onClick={show=!show}) { Text(if(show) "Скрыть графики" else "Графики поездки") }
-            if(show) TripPlots(dir)
+            if(show){ Charts25(dir,null);TripPlots(dir) }
             Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
                 scope.launch {
                     busy=true
