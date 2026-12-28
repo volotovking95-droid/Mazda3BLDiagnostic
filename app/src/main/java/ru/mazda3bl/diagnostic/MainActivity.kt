@@ -1417,10 +1417,10 @@ private fun DiagnosticScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(enabled=!connected && !connecting, onClick = { loadPaired() }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
                             Button(
-                                onClick = { if (connected) disconnect() else startRoad() },
+                                onClick = { if (connected) disconnect() else connect() },
                                 enabled = !connecting && (connected || selected != null),
                                 modifier = Modifier.weight(1f)
-                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить и записывать") }
+                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
                         }
                         Text("Состояние: $status")
                         Text("Bluetooth Classic SPP • ELM327 / совместимый vLinker. Протокол выбирает адаптер. Переключение MS-CAN не подтверждено.",style=MaterialTheme.typography.bodySmall) 
@@ -1428,11 +1428,11 @@ private fun DiagnosticScreen(
                         Text("Фоновая запись поездки",style=MaterialTheme.typography.titleMedium)
                         UpdateSwitch(settings)
 
-                        Text("После подключения запись продолжается при выключенном экране. После остановки двигателя и 45 с нулевых оборотов появится вопрос о сохранении. При потере связи ожидание до 3 минут.",style=MaterialTheme.typography.bodySmall)
-                            Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connected && !connecting && !readingCodes && !discovering,onClick={connect()}) { Text("Только диагностика без фоновой записи") }
+                        Text("Обычное подключение и повторное соединение с ELM327 не запускают запись.",style=MaterialTheme.typography.bodySmall)
+                        OutlinedButton(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connecting && !readingCodes && !discovering,onClick={startRoad()}) { Text("Начать фоновую запись") }
 
 
-                        Text("Для опроса блоков выберите только диагностику. При фоновой записи архив создаётся после подтверждения. Текущая CSV-сессия завершается.",style=MaterialTheme.typography.bodySmall)
+                        Text("Запись продолжится при выключенном экране. После поездки выберите, сохранить ли её. При запуске записи текущая CSV-сессия завершается.",style=MaterialTheme.typography.bodySmall)
                         RoadExports(road.message)
                         HorizontalDivider()
                         Text("Мониторинг в реальном времени", style = MaterialTheme.typography.titleSmall)
