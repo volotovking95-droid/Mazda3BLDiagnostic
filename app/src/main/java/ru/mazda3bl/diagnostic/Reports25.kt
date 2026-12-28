@@ -25,9 +25,11 @@ private fun data25(dir:File,key:String):List<Pair<Long,Double>>{
 }
 
 private fun draw25(output:java.io.OutputStream,a:File,b:File?,key:String,first:List<Pair<Long,Double>>,second:List<Pair<Long,Double>>){
-    android.graphics.pdf.PdfDocument().use{doc->
+    val doc=android.graphics.pdf.PdfDocument()
+    try {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         val page=doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(842,595,1).create())
+        try {
         val canvas=page.canvas
         fun label(dir:File)=java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(dir.name.drop(5).toLong()))
         paint.textSize=21f
@@ -64,9 +66,9 @@ private fun draw25(output:java.io.OutputStream,a:File,b:File?,key:String,first:L
         canvas.drawText("Минуты от первого замера выбранного параметра",87f,512f,paint)
         canvas.drawText("Открытая поездка • мин. %.2f   макс. %.2f".format(first.minOf{it.second},first.maxOf{it.second}),87f,545f,paint)
         if(second.isNotEmpty())canvas.drawText("Сравнение • мин. %.2f   макс. %.2f".format(second.minOf{it.second},second.maxOf{it.second}),87f,565f,paint)
-        doc.finishPage(page)
+        } finally { doc.finishPage(page) }
         doc.writeTo(output)
-    }
+    } finally { doc.close() }
 }
 
 @Composable

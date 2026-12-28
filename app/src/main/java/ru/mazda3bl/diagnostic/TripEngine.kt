@@ -17,7 +17,9 @@ internal class TripEngine(
     private var ranges25=""
     private var lastRanges=-2000L
     fun broken25(){incidents.trigger(clock(),"LINK")}
-    fun widget25()="%.1f км • %.1f мин работы\n".format(review.distance,review.runningMs/60000.0)+"События связи: $failures • циклы: $count"
+    private var peak25:Double?=null
+    private var dtc25:Int?=null
+    fun widget25()="%.1f км • %.1f мин работы\n".format(review.distance,review.runningMs/60000.0)+"Пик ОЖ ${peak25?.toInt() ?: "—"} °C • DTC макс. ${dtc25 ?: "—"}"
 
     var pauseMs=0L
     var count=0
@@ -237,6 +239,8 @@ internal class TripEngine(
             }
             quality.add(rpm,speed,now-start)
             storage.sample(now,fresh)
+            fresh["coolant"]?.let{peak25=maxOf(peak25 ?: it,it)}
+            fresh["confirmedCount"]?.let{dtc25=maxOf(dtc25 ?: 0,it.toInt())}
             incidents.frame(now,fresh)
             if(now-lastRanges>=2000){ranges25=review.windows25();lastRanges=now}
             if(rpm!=null || speed!=null) {
