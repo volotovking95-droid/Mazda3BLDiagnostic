@@ -144,7 +144,13 @@ jobs:
           df -h /home
           sudo chown "$USER" /dev/kvm
           sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64"
+          ini=$(find "$HOME" -name test.ini -type f | head -1)
+          test -f "$ini"
+          export ANDROID_AVD_HOME="$(dirname "$ini")"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -no-metrics -memory 2048 -partition-size 2048 -cores 2 > /tmp/emu.log 2>&1 &
           pid=$!
