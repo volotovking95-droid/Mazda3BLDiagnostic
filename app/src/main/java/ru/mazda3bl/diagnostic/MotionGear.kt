@@ -20,7 +20,7 @@ internal class MotionGear {
         }
         streak=if(last==candidate) streak+1 else 1
         last=candidate
-        return candidate?.takeIf { streak>=3 }?.let { "≈${it+1}" }
+        return candidate?.takeIf { streak>=3 || (streak==2 && speed>=25 && rpm/MazdaBL.shaftRpm(speed,MazdaBL.forward[it]) in 0.98..1.04) }?.let { "≈${it+1}" }
     }
 }
 

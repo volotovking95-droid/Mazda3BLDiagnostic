@@ -1251,6 +1251,7 @@ private fun DiagnosticScreen(
                                 moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}
                             textSaver.launch("Mazda-modules-${System.currentTimeMillis()}.txt")
                         },pendingText==null)
+                    advice30(moduleResults.values.joinToString("\n")).takeIf{it.isNotBlank()}?.let{Text(it)}
                     if(connected)Text(discoveryStatus)
                     if(savedNotice.isNotBlank())Text(savedNotice)
                 } }

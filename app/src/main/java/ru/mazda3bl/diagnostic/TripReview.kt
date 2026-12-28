@@ -49,7 +49,9 @@ internal class TripReview {
         fun add(x: Double) { sum += x; n++ }
     }
 
+    private val extra30=Review30()
     fun disconnect() {
+        extra30.resetPair()
         insights.disconnect()
         analysis.reset()
         breakdown.reset()
@@ -65,6 +67,7 @@ internal class TripReview {
 
     fun accept(t: Long, values: Map<String,Double>) {
         if (t < 0) return
+        extra30.observe(t,values)
         val starts=insights.start.captured
         insights.observe(t,values)
         val s = values["speed"]?.takeIf { it in 0.0..255.0 }
@@ -146,6 +149,7 @@ internal class TripReview {
         addAll(insights.lines())
         addAll(analysis.lines())
         addAll(breakdown.lines())
+        add(extra30.report())
         add(health27.report())
         add(windows25())
         dynamics25.report().takeIf{it.isNotBlank()}?.let{add(it)}

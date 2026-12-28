@@ -85,7 +85,8 @@ internal class TripEngine(
         if(modules) deferredScan=true
         if(modules && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0) {
             deferredScan=false
-            scanModules(ask,{name,result -> event("$name • $result")},{event("Сбой восстановления CAN")})
+            scanModules(ask,{name,result -> event("$name • $result")
+                advice30(result).takeIf{it.isNotBlank()}?.let{event(it)}},{event("Сбой восстановления CAN")})
         }
     }
 
@@ -120,7 +121,10 @@ internal class TripEngine(
             base+=32
             if (base !in group) break
         }
-        event("Протокол: "+ask("ATDP"))
+        val protocol30=ask("ATDP")
+        event("Протокол: "+protocol30)
+        var probe30=protocol30.contains("CAN 11/500",true)
+        var next30=clock()+30000L
         event("PID: "+supported.sorted().joinToString(" "){ "%02X".format(it) })
         if(!initialDone && !stop()) {
             initialDone=true
@@ -270,6 +274,28 @@ internal class TripEngine(
             if(deferredScan && stopped && !stop()) {
                 event("Отложенная проверка после 8 с стоянки")
                 diagnostics({ask(it)},true)
+            }
+            else if(probe30 && stopped && !slowLink && !fastStart && now>=next30 && !stop()){
+                next30=now+30000L
+                if(decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0){
+                    try {
+                        if(ask("ATSH7E0").trim()=="OK"){
+                            for(did in listOf("1E1C","1E12")){
+                                if(stop()) break
+                                val raw=ask("22"+did).replace(" ","").trim().uppercase()
+                                val n=if(did=="1E1C")4 else 2
+                                if(!Regex("62"+did+"[0-9A-F]{$n}").matches(raw)){
+                                    event("PCM $did • повторный ответ не подтверждён, опрос приостановлен")
+                                    probe30=false
+                                    break
+                                }
+                                event("PCM $did • сырой ответ ${raw.takeLast(n)} на стоянке • $rpm об/мин • назначение не подтверждено")
+                            }
+                        } else probe30=false
+                    } finally {
+                        if(ask("ATSH7DF").trim()!="OK") throw IOException("CAN header restore")
+                    }
+                }
             }
             if(pauseMs>0 && !fastStart && !stop()) kotlinx.coroutines.delay(pauseMs)
             if(lost>=4) throw IOException("No PCM response")
