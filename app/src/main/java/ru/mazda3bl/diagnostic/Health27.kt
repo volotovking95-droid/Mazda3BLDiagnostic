@@ -20,6 +20,8 @@ internal class Health27 {
     private var temp=-100.0
     private var tempTime=-1L
     private var off=-1L
+    private var preTemp=-100.0
+    private var beforeAt=-1L
     private var before:Double?=null
     private var cranking:Double?=null
     private var start=""
@@ -54,14 +56,16 @@ internal class Health27 {
         if(r==null || s==null){if("cycleMs" in v){lowSince=-1;gapStart=-1;pair=-1};return}
         if(r==0.0 && s==0.0){
             if(off<0 || t-off>3000)before=null
-            off=t; if(u!=null)before=u
+            off=t; preTemp=temp
+            if(u!=null){before=u;beforeAt=t}
+            if(t-beforeAt>3000)before=null
             cranking=null;hot=false
         }
         if(r>0 && r<500 && s==0.0 && u!=null && off>=0 && t-off<=8000)
             cranking=minOf(cranking ?: u,u)
         if(r>=500 && off>=0){
-            if(t-off<=8000 && s==0.0 && temp in -40.0..30.0)
-                start="Пуск при ОЖ %.0f °C • до пуска %s В, минимум при прокрутке %s В".format(temp,fmt(before),fmt(cranking))
+            if(t-off<=8000 && s==0.0 && preTemp in -40.0..30.0)
+                start="Пуск при ОЖ %.0f °C • до пуска %s В, минимум при прокрутке %s В".format(preTemp,fmt(before),fmt(cranking))
             off=-1
         }
         if(r>=500 && u!=null)voltage.add(u)
