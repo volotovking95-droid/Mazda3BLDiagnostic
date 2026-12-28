@@ -131,11 +131,17 @@ jobs:
           github-token: ${{ github.token }}
           name: Mazda3BLDiagnostic-debug-apk
           path: current
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Boot API 35 and verify in-place update
         run: |
           set -eu
-          sudo setfacl -m u:"$USER":rw /dev/kvm
+          sudo chown "$USER" /dev/kvm
           sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > /tmp/emu.log 2>&1 &
