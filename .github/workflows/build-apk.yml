@@ -112,7 +112,6 @@ jobs:
           retention-days: 14
 
   upgrade:
-    needs: build
     if: contains(github.event.head_commit.message, '[android15]')
     permissions:
       actions: read
@@ -130,6 +129,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           name: Mazda3BLDiagnostic-debug-apk
+          run-id: 52252004609
           path: current
       - uses: actions/setup-java@v4
         with:
@@ -141,11 +141,17 @@ jobs:
       - name: Boot API 35 and verify in-place update
         run: |
           set -eu
+          df -h /home
           sudo chown "$USER" /dev/kvm
           sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > /tmp/emu.log 2>&1 &
-          timeout 180 adb wait-for-device
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -no-metrics -memory 2048 -partition-size 2048 -cores 2 > /tmp/emu.log 2>&1 &
+          pid=$!
+          sleep 12
+          tail -50 /tmp/emu.log
+          kill -0 "$pid"
+          timeout 100 adb wait-for-device || { tail -50 /tmp/emu.log; exit 1; }
           timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell wm size 1080x2400
           adb shell wm density 420
