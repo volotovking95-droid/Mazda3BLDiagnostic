@@ -198,7 +198,7 @@ internal fun RoadExports(message:String) {
     }
     RoadTools()
     Calibration()
-    ServiceBook()
+    Text("Журнал ТО и история сбросов находятся во вкладке «Сервис».")
     AssistantActions()
 }
 

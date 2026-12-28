@@ -8,11 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
-import org.json.JSONArray
-import org.json.JSONObject
 
 internal data class Work24(val title:String,val day:LocalDate,val km:Int,val cost:Long,val interval:Int,val months:Int,val note:String) {
-    fun json()=JSONObject().put("title",title).put("day",day.toString()).put("km",km).put("cost",cost)
         .put("interval",interval).put("months",months).put("note",note)
     fun due(now:LocalDate,odo:Int?):String {
         val date=if(months>0) day.plusMonths(months.toLong()) else null
@@ -25,92 +22,36 @@ internal data class Work24(val title:String,val day:LocalDate,val km:Int,val cos
 internal fun price24(input:String):Long?=input.trim().replace(',','.').takeIf{it.matches(Regex("[0-9]{1,8}([.][0-9]{1,2})?"))}
     ?.toBigDecimalOrNull()?.movePointRight(2)?.longValueExact()
 
-private fun readWork24(raw:String):List<Work24>{
-    val arr=JSONArray(raw)
-    return (0 until arr.length()).map{
-        val j=arr.getJSONObject(it)
-        Work24(j.getString("title"),LocalDate.parse(j.getString("day")),j.getInt("km"),j.getLong("cost"),j.getInt("interval"),j.getInt("months"),j.getString("note"))
-    }
+
+// Keep the legacy TSV schema, including the optional next-mileage and price fields.
+internal fun parseWork24(row:String):Work24? {
+    val f=row.split('\t')
+    if(f.size !in 3..5) return null
+    val date=runCatching{LocalDate.parse(f[0])}.getOrNull() ?: return null
+    val at=f[2].removeSuffix(" км").toIntOrNull()?.takeIf{it>=0} ?: return null
+    val label=f[1].substringBefore(" • ").substringBefore(" [мес=").trim()
+    val months=f[1].substringAfterLast(" [мес=","").removeSuffix("]").toIntOrNull()?.takeIf{it in 1..999} ?: 0
+    val next=f.drop(3).firstOrNull{it.startsWith("Следующее ТО при ")}?.removePrefix("Следующее ТО при ")?.removeSuffix(" км")?.toIntOrNull()
+    val amount=f.last().takeIf{it.endsWith(" ₽")}?.removeSuffix(" ₽")?.replace(',','.')?.toBigDecimalOrNull()
+    val cents=amount?.takeIf{it.signum()>=0 && it<=java.math.BigDecimal("99999999.99")}?.movePointRight(2)?.setScale(0,java.math.RoundingMode.HALF_UP)?.toLong() ?: 0L
+    return Work24(label,date,at,cents,if(next!=null && next>at)next-at else 0,months,f[1])
 }
+
 @Composable
-internal fun Service24(){
+internal fun ServiceStats24(rows:List<Work24>){
     val ctx=LocalContext.current
-    val prefs=remember{ctx.getSharedPreferences("service24",Context.MODE_PRIVATE)}
-    var raw by remember{mutableStateOf(prefs.getString("items","[]") ?: "[]")}
-    val list=remember(raw){runCatching{readWork24(raw)}.getOrNull()}
-    if(list==null){Text("Не удалось прочитать журнал. Данные не перезаписаны.");return}
-    val items=remember(list){list.sortedWith(compareByDescending<Work24>{it.day}.thenByDescending{it.km})}
+    val prefs=remember{ctx.getSharedPreferences("service24",0)}
     var odo by remember{mutableStateOf(prefs.getString("odo","").orEmpty())}
-    var date by remember{mutableStateOf(LocalDate.now().toString())}
-    var km by remember{mutableStateOf(odo)}
-    var cost by remember{mutableStateOf("")}
-    var interval by remember{mutableStateOf("")}
-    var months by remember{mutableStateOf("")}
-    var note by remember{mutableStateOf("")}
-    var title by remember{mutableStateOf("Масло двигателя")}
-    var notice by remember{mutableStateOf("")}
-    var menu by remember{mutableStateOf(false)}
-    var limit by remember{mutableIntStateOf(10)}
-    val now=LocalDate.now()
     val current=odo.toIntOrNull()
-    val total=items.sumOf{it.cost}/100.0
-    Text("Обслуживание и ремонт",style=MaterialTheme.typography.titleLarge)
+    val total=rows.sumOf{it.cost}/100.0
     OutlinedTextField(odo,{if(it.length<=7 && it.all(Char::isDigit)){odo=it;prefs.edit().putString("odo",it).apply()}},label={Text("Текущий пробег, км")},singleLine=true)
-    val distance=current?.minus(items.minOfOrNull{it.km} ?: current)
-    Text("Расходы на ТО и ремонт • %.2f ₽".format(total))
-    if(distance!=null && distance>0 && items.all{it.km<=current!!}) Text("%.2f ₽/км с первой записи, без топлива".format(total/distance))
-    items.distinctBy{it.title}.forEach { w->
-        val status=w.due(now,current)
+    Text("Обслуживание и ремонт • %.2f ₽ по указанным суммам".format(total))
+    val earliest=rows.minOfOrNull{it.km}
+    if(current!=null && earliest!=null && current>earliest && rows.all{it.km<=current})
+        Text("%.2f ₽/км с первой записи без бензина".format(total/(current-earliest)))
+    if(current!=null && rows.any{it.km>current}) Text("Пробег меньше указанного в журнале")
+    for(w in rows.asReversed().sortedWith(compareByDescending<Work24>{it.day}.thenByDescending{it.km}).distinctBy{it.title}){
+        val status=w.due(LocalDate.now(),current)
         if(status.isNotBlank()) Text(w.title+" • "+status,color=if(status.startsWith("Срок")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
     }
-    Text("Интервалы задаются по вашему регламенту. При двух условиях действует более раннее.")
-    Box {
-        OutlinedButton(onClick={menu=true}){Text(title+" ▾")}
-        DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-            listOf("Масло двигателя","Масло АКПП","Воздушный фильтр","Масляный фильтр","Салонный фильтр","Свечи","Антифриз","Тормозная жидкость","Ремонт","Другое").forEach { name->
-                DropdownMenuItem(text={Text(name)},onClick={title=name;menu=false})
-            }
-        }
-    }
-    OutlinedTextField(date,{date=it.take(10)},label={Text("Дата ГГГГ-ММ-ДД")},singleLine=true)
-    OutlinedTextField(km,{km=it.take(7)},label={Text("Пробег на дату работ, км")},singleLine=true)
-    OutlinedTextField(cost,{cost=it.take(11)},label={Text("Сумма, ₽")},singleLine=true)
-    OutlinedTextField(interval,{interval=it.take(6)},label={Text("Интервал, км • необязательно")},singleLine=true)
-    OutlinedTextField(months,{months=it.take(3)},label={Text("Интервал, мес. • необязательно")},singleLine=true)
-    OutlinedTextField(note,{note=it.take(250)},label={Text("Работы, материалы, заметки")})
-    Button(onClick={
-        val day=runCatching{LocalDate.parse(date)}.getOrNull()
-        val n=km.toIntOrNull()
-        val cents=price24(cost)
-        val step=interval.ifBlank{"0"}.toIntOrNull()
-        val period=months.ifBlank{"0"}.toIntOrNull()
-        if(day==null || day>now || n==null || n<0 || cents==null || step==null || step<0 || period==null || period<0){
-            notice="Проверьте дату, пробег, сумму и интервалы."
-        }else{
-            val w=Work24(title,day,n,cents,step,period,note.trim())
-            if(w in list) notice="Такая запись уже есть"
-            else{
-                val next=JSONArray(raw).put(w.json()).toString()
-                prefs.edit().putString("previous",raw).putString("items",next).apply()
-                raw=next;cost="";note="";interval="";months=""
-                if(n>(current ?: -1)){odo=n.toString();prefs.edit().putString("odo",odo).apply()}
-                notice="Запись сохранена"
-            }
-        }
-    }){Text("Добавить запись")}
-    Text(notice)
-    if(prefs.contains("previous")) TextButton(onClick={
-        raw=prefs.getString("previous","[]") ?: "[]"
-        prefs.edit().putString("items",raw).remove("previous").apply()
-        notice="Последнее добавление отменено"
-    }){Text("Отменить последнее добавление")}
-    items.take(limit).forEach{ w->
-        Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){
-            Text(w.title+" • "+w.day)
-            Text("${w.km} км • %.2f ₽".format(w.cost/100.0))
-            if(w.note.isNotBlank()) Text(w.note)
-        }}
-        Spacer(Modifier.height(6.dp))
-    }
-    if(items.size>limit)TextButton(onClick={limit+=10}){Text("Показать ещё")}
 }

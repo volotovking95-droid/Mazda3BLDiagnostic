@@ -56,6 +56,18 @@ class Update24Test {
     assertTrue(w.due(LocalDate.of(2025,2,28),null).startsWith("Срок"))
     assertFalse(w.due(day,11000).startsWith("Срок"))
  }
+ @Test fun existingBook(){
+    val s=parseWork24("2025-01-01\tМасло\t10000 км\tСледующее ТО при 15000 км\t100.5 ₽")!!
+    assertEquals(5000,s.interval)
+    assertEquals(10050L,s.cost)
+    assertEquals(0,s.months)
+ }
+ @Test fun taggedBook(){
+    val s=parseWork24("2025-01-01\tСвечи • комплект [мес=12]\t10000 км\t123.45 ₽")!!
+    assertEquals("Свечи",s.title)
+    assertEquals(12,s.months)
+    assertEquals(12345L,s.cost)
+ }
  @Test fun evidence(){
     val r=Review23()
     repeat(4){r.sample(it*500L,mapOf("speed" to 70.0,"rpm" to 2000.0,"motionGear" to 4.0),false)}

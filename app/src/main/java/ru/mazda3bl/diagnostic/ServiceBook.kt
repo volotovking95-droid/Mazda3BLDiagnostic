@@ -18,11 +18,15 @@ internal fun ServiceBook() {
     val context = LocalContext.current
     val root = context.noBackupFilesDir
     val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(true) }
     TextButton(onClick={ expanded = !expanded }) {
         Text(if(expanded) "Свернуть журнал" else "Обслуживание и история сбросов")
     }
     if (!expanded) return
+    var rows24 by remember {mutableStateOf<List<Work24>>(emptyList())}
+    var months24 by remember {mutableStateOf("")}
+    var type24 by remember {mutableStateOf("")}
+    var menu24 by remember {mutableStateOf(false)}
     var description by remember { mutableStateOf("") }
     var km by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("") }
@@ -84,6 +88,7 @@ internal fun ServiceBook() {
         }
     }
     LaunchedEffect(revision) {
+        rows24=withContext(Dispatchers.IO){runCatching{if(book.exists())book.useLines{seq->seq.mapNotNull(::parseWork24).toList()} else emptyList()}.getOrDefault(emptyList())}
         entries = withContext(Dispatchers.IO) {
             runCatching {
                 val work = if(book.exists()) book.readLines().takeLast(30).reversed().map { it.replace("\t"," • ") } else emptyList()
@@ -93,11 +98,22 @@ internal fun ServiceBook() {
             }.getOrDefault("Ошибка чтения журнала")
         }
     }
+    ServiceStats24(rows24)
     Text("Копия включает только работы и расходы. При импорте точные повторы пропускаются.")
     TextButton(enabled=!busy,onClick={saveBook.launch("Mazda-TO-${LocalDate.now()}.txt")}) { Text("Сохранить копию ТО") }
     TextButton(enabled=!busy,onClick={importBook.launch(arrayOf("*/*"))}) { Text("Добавить записи из копии") }
+    Box {
+        OutlinedButton(onClick={menu24=true}){Text(type24.ifEmpty{"Выбрать вид работ"}+" ▾")}
+        DropdownMenu(expanded=menu24,onDismissRequest={menu24=false}){
+            listOf("Масло двигателя","Масло АКПП","Воздушный фильтр","Масляный фильтр","Салонный фильтр","Свечи","Антифриз","Тормозная жидкость","Ремонт","Другое").forEach { name->
+                DropdownMenuItem(text={Text(name)},onClick={type24=if(name=="Другое") "" else name;menu24=false})
+            }
+        }
+    }
+    Text("Срок по пробегу или дате, что наступит раньше. Для каждого вида работ берётся последняя запись.")
+    OutlinedTextField(months24,{months24=it.take(3)},label={Text("Интервал, месяцев (необязательно)")},singleLine=true)
     OutlinedTextField(date,{date=it},label={Text("Дата ГГГГ-ММ-ДД")},singleLine=true)
-    OutlinedTextField(description,{description=it.take(180)},label={Text("Работа и расходники")},singleLine=true)
+    OutlinedTextField(description,{description=it.take(130)},label={Text("Работа и расходники")},singleLine=true)
     OutlinedTextField(km,{km=it},label={Text("Пробег, км")},singleLine=true)
     OutlinedTextField(next,{next=it},label={Text("Следующее ТО, км (необязательно)")},singleLine=true)
     OutlinedTextField(cost,{cost=it},label={Text("Стоимость, ₽ (необязательно)")},singleLine=true)
@@ -105,19 +121,22 @@ internal fun ServiceBook() {
         val day = runCatching { LocalDate.parse(date) }.getOrNull()
         val at = km.toIntOrNull()
         val due = next.toIntOrNull()
-        val amount = cost.replace(',','.').toDoubleOrNull()
-        if (day==null || day>LocalDate.now() || at==null || at<0 || description.isBlank() ||
+        val amount = price24(cost)?.let{it/100.0}
+        val months=months24.ifBlank{"0"}.toIntOrNull()
+        val work24=listOf(type24,description.trim()).filter{it.isNotBlank()}.joinToString(" • ")
+        if (day==null || day>LocalDate.now() || at==null || at<0 || work24.isBlank() || months==null || months<0 ||
             (next.isNotBlank() && (due==null || due<=at)) ||
             (cost.isNotBlank() && (amount==null || !amount.isFinite() || amount<0))) {
             message="Проверьте дату, работу, пробег и стоимость"
         } else {
-            val row = listOfNotNull(day.toString(),description.trim().replace(Regex("\\s+")," "),"$at км",
-                due?.let { "Следующее ТО при $it км" },amount?.let { "$it ₽" }).joinToString("\t")
+            val row = listOfNotNull(day.toString(),work24.replace(Regex("\\s+")," ")+(if(months>0) " [мес=$months]" else ""),"$at км",
+                due?.let { "Следующее ТО при $it км" },amount?.let { "%.2f ₽".format(java.util.Locale.US,it) }).joinToString("\t")
             busy=true
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) { book.appendText(row+"\n") }
                     revision++
+                    months24="";type24=""
                     description=""
                     next=""
                     cost=""

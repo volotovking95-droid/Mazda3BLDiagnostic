@@ -1271,7 +1271,7 @@ private fun DiagnosticScreen(
                         { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
                 }
             } else if(selectedTab==6){
-                item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ Service24() } }
+                item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ ServiceBook() } }
                 item { Column { Updates24() } }
             } else if (selectedTab == 5) {
                 item { if(connected && linkNote.isNotEmpty()) Text(linkNote) }
@@ -1424,7 +1424,7 @@ private fun DiagnosticScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { loadPaired() }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
+                            OutlinedButton(enabled=!connected && !connecting, onClick = { loadPaired() }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
                             Button(
                                 onClick = { if (connected) disconnect() else if(recordOnConnect) startRoad() else connect() },
                                 enabled = !connecting && (connected || selected != null),
