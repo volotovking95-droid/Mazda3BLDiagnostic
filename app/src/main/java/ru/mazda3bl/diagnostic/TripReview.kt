@@ -28,6 +28,7 @@ internal class TripReview {
     private var cycles = 0
     private var partial = 0
     private val breakdown=TripBreakdown()
+    val health27=Health27()
     val dynamics25=Dynamics25()
     val fuelKm25 get()=breakdown.coveredKm
     fun windows25()=breakdown.windows.text()
@@ -52,6 +53,7 @@ internal class TripReview {
         insights.disconnect()
         analysis.reset()
         breakdown.reset()
+        health27.reset()
         dynamics25.reset()
         metrics23.reset()
         speedTime = -1
@@ -114,6 +116,7 @@ internal class TripReview {
         }
         values["fuelLoop"]?.let { loopTime = t; closed = it == 2.0 }
         metrics23.sample(t,values,closed && t-loopTime in 0L..5000L)
+        health27.feed(t,values,closed && t-loopTime in 0L..5000L)
         dynamics25.feed(t,values,closed && t-loopTime in 0L..5000L)
         breakdown.add(t,values,closed && t-loopTime in 0L..5000L)
         analysis.sample(t,values,insights.start.captured>starts,closed && t-loopTime in 0L..5000L)
@@ -143,6 +146,7 @@ internal class TripReview {
         addAll(insights.lines())
         addAll(analysis.lines())
         addAll(breakdown.lines())
+        add(health27.report())
         add(windows25())
         dynamics25.report().takeIf{it.isNotBlank()}?.let{add(it)}
         add(metrics23.launchLine())

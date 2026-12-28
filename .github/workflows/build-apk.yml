@@ -112,6 +112,7 @@ jobs:
           retention-days: 14
 
   upgrade:
+    needs: build
     if: contains(github.event.head_commit.message, '[android15]')
     permissions:
       actions: read
@@ -122,14 +123,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52243599852
+          run-id: 52252004609
           name: Mazda3BLDiagnostic-debug-apk
           path: old
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           name: Mazda3BLDiagnostic-debug-apk
-          run-id: 52252004609
           path: current
       - uses: actions/setup-java@v4
         with:
@@ -170,8 +170,21 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.26.0'
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.27.0'
           adb shell am start -W "$pkg/.MainActivity"
+          sleep 6
+          adb shell am force-stop "$pkg"
+          dir=no_backup/road/trip_1700000000000
+          adb shell run-as "$pkg" mkdir -p "$dir"
+          adb shell run-as "$pkg" touch "$dir/recording"
+          printf 'Mazda 3 BL\n' | adb shell -T run-as "$pkg" tee "$dir/report.txt"
+          printf 'unix_ms\telapsed_ms\tcommand\tlatency_ms\tresponse\n' | adb shell -T run-as "$pkg" tee "$dir/elm.tsv"
+          printf 'unix_ms,elapsed_ms,parameter,value\n1700000000000,0,rpm,800\n17000' | adb shell -T run-as "$pkg" tee "$dir/samples.csv"
+          adb shell am start -W "$pkg/.MainActivity"
+          sleep 10
+          adb shell run-as "$pkg" ls "$dir/samples.csv.bak"
+          adb shell run-as "$pkg" ls cache/trip_exports/Mazda-trip_1700000000000.zip
+          adb shell run-as "$pkg" test ! -f "$dir/recording"
           mkdir shots
           for rotation in 0 1; do
             adb shell wm user-rotation lock "$rotation"

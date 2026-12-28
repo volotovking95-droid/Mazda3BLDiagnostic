@@ -175,7 +175,7 @@ internal fun RoadExports(message:String) {
                 var details25 by remember{mutableStateOf("")}
                 LaunchedEffect(dir){details25=withContext(Dispatchers.IO){runCatching{
                     val r=TripReview.read(dir)
-                    r.windows25()+"\n"+r.dynamics25.report()
+                    r.health27.report()+"\n"+r.windows25()+"\n"+r.dynamics25.report()
                 }.getOrDefault("Нет измерений")}}
                 Text(details25)
                 ReplayControls(dir,summary)
@@ -278,8 +278,22 @@ private fun TripPlots(dir:File) {
     val plots=data
     if(plots==null) { Text("Загрузка…"); return }
     val end=plots.values.maxOfOrNull { it.lastOrNull()?.first ?: 0L }?.coerceAtLeast(1L) ?: 1L
+    var zoom by remember(dir){mutableIntStateOf(1)}
+    var shift by remember(dir){mutableFloatStateOf(0f)}
+    val span=(end/zoom).coerceAtLeast(1L)
+    val left=((end-span)*shift.toDouble()).toLong()
+    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+        TextButton(enabled=zoom>1,onClick={zoom/=2}){Text("−")}
+        Text("×$zoom")
+        TextButton(enabled=zoom<16 && end>zoom,onClick={zoom*=2}){Text("+")}
+        TextButton(onClick={zoom=1;shift=0f}){Text("Вся поездка")}
+    }
+    if(zoom>1){
+        Text("Интервал %.1f–%.1f с".format(left/1000.0,(left+span)/1000.0))
+        Slider(value=shift,onValueChange={shift=it})
+    }
     for((key,title) in plotLabels) {
-        val points=plots[key].orEmpty()
+        val points=plots[key].orEmpty().filter{it.first in left..left+span}
         if(points.isEmpty()) continue
         val low=points.minOf { it.second }
         val high=points.maxOf { it.second }
@@ -289,7 +303,7 @@ private fun TripPlots(dir:File) {
             var prev:androidx.compose.ui.geometry.Offset?=null
             var time=0L
             for((t,v) in points) {
-                val p=androidx.compose.ui.geometry.Offset(size.width*t/end,
+                val p=androidx.compose.ui.geometry.Offset(size.width*(t-left)/span,
                     size.height*(0.5-0.9*(v-(low+high)/2)/(high-low).coerceAtLeast(0.1)).toFloat())
                 if(t-time in 1L..(if(key=="rpm" || key=="speed" || key=="motionGear" || key=="gearEstimate") 2000L else 15000L)) prev?.let { drawLine(ink,it,p,2.dp.toPx()) }
                 drawCircle(ink,1.3.dp.toPx(),p)
@@ -298,7 +312,7 @@ private fun TripPlots(dir:File) {
             }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            for(i in 0..4) Text("%.1f".format(end*i/240000.0)+" мин",style=MaterialTheme.typography.labelSmall)
+            for(i in 0..4) Text("%.1f".format((left+span*i/4)/1000.0)+" с",style=MaterialTheme.typography.labelSmall)
         }
     }
 }

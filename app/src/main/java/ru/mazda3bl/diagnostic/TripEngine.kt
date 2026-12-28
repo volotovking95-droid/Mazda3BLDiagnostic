@@ -15,6 +15,7 @@ internal class TripEngine(
     private val review = TripReview()
     private val incidents=Incident25(java.io.File(storage.dir.parentFile,"events-"+storage.dir.name+".csv")){event(it)}
     private var ranges25=""
+    private var uiAt27=-100L
     private var lastRanges=-2000L
     fun broken25(){incidents.trigger(clock(),"LINK")}
     private var peak25:Double?=null
@@ -261,8 +262,11 @@ internal class TripEngine(
                 !ok -> if (rpm==null) "Нет оборотов • скорость записывается" else "Нет скорости • обороты записываются"
                 else -> "Проверка данных…"
             }
-            publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
+            if(now-uiAt27>=100 || index==1){
+                uiAt27=now
+                publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
                 review.distance.takeIf { review.speedMs>0 },review.runningMs,review.idleMs,ranges25,review.liters23))
+            }
             if(deferredScan && stopped && !stop()) {
                 event("Отложенная проверка после 8 с стоянки")
                 diagnostics({ask(it)},true)
