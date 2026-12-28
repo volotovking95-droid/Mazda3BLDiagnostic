@@ -123,7 +123,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52252004609
+          run-id: 52254942539
           name: Mazda3BLDiagnostic-debug-apk
           path: old
       - uses: actions/download-artifact@v4
@@ -170,7 +170,7 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.27.0'
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.28.0'
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"
@@ -195,9 +195,20 @@ jobs:
           done
           adb shell wm user-rotation lock 0
           sleep 4
-          adb shell input tap 267 512
+          adb shell uiautomator dump /sdcard/page.xml
+          adb pull /sdcard/page.xml /tmp/page.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET,re,subprocess
+          elements=ET.parse('/tmp/page.xml').iter('node')
+          labels={e.get('text'):e.get('bounds') for e in elements}
+          assert 'Проверка автомобиля' in labels, list(labels)[:18]
+          x,y,X,Y=map(int,re.findall(r'\d+',labels['Скрытые функции']))
+          subprocess.run(['adb','shell','input','tap',str((x+X)//2),str((y+Y)//2)],check=True)
+          PY
           sleep 4
           adb exec-out screencap -p > shots/view2.png
+          adb shell uiautomator dump /sdcard/options.xml
+          adb exec-out cat /sdcard/options.xml | grep -q 'запись заблокирована'
       - uses: actions/upload-artifact@v4
         with:
           name: api35-shots

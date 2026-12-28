@@ -1,0 +1,72 @@
+package ru.mazda3bl.diagnostic
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+internal val symptoms28=linkedMapOf(
+    "Общая проверка" to "Считайте коды и стоп-кадр до сброса. Сохраните отчёт для сравнения после ремонта.",
+    "Плохо заводится" to "Начните ручную запись до запуска. Сравните ОЖ и впуск, напряжение до и во время прокрутки, обороты стартера. Один снимок после запуска не покажет просадку.",
+    "Плавают обороты" to "Запишите прогретый холостой ход. Сопоставьте обороты, нагрузку, MAF и коррекции STFT / LTFT в замкнутом контуре.",
+    "Горит Check Engine" to "Сопоставьте сохранённые и ожидающие коды с температурой, оборотами и нагрузкой из стоп-кадра.",
+    "Пропадает тяга" to "Сравните дроссель, нагрузку, расход воздуха и коррекции в записи события и после устранения причины.",
+    "Толчки АКПП" to "Проверьте ответы блока коробки и сохранённые коды. Сопоставьте A4, скорость и обороты в записи. Расчётная передача не подтверждает положение селектора.",
+    "Электрика и связь" to "Сравните напряжение ЭБУ и адаптера. Проверьте неполные циклы и повторите опрос блоков. Отсутствие ответа не доказывает отказ."
+)
+
+internal val options28=linkedMapOf(
+    "Замки и охрана" to listOf("Запирание при движении","Отпирание при выключении зажигания","Звук при закрытии","Штатная сигнализация"),
+    "Стеклоподъёмники" to listOf("Управление с ключа","Комфортное закрытие"),
+    "Свет" to listOf("Количество миганий поворотников","Дневные ходовые огни","Освещение салона"),
+    "Приборы и оснащение" to listOf("Параметры приборной панели","Круиз-контроль при наличии оборудования")
+)
+
+internal fun evidence28(results:Map<String,String>):String {
+    val count=results.values.count{it.startsWith("DTC:")}
+    val denied=results.values.count{it.startsWith("Ответ NRC")}
+    return if(results.isEmpty())"Результатов опроса нет"
+    else "Адресов в отчёте — ${results.size} • счётчик DTC получен от $count • отказов NRC — $denied"
+}
+
+@Composable
+internal fun Symptoms28(name:String,choose:(String)->Unit){
+    var open by remember{mutableStateOf(false)}
+    Box {
+        OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text("Симптом • $name ▾")}
+        DropdownMenu(expanded=open,onDismissRequest={open=false}){
+            symptoms28.keys.forEach{key->DropdownMenuItem(text={Text(key)},onClick={choose(key);open=false})}
+        }
+    }
+    Text(symptoms28[name].orEmpty(),style=MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,connect:()->Unit,
+    scan:()->Unit,export:()->Unit,canExport:Boolean){
+    var group by remember{mutableStateOf("")}
+    Text("Скрытые функции",style=MaterialTheme.typography.titleLarge)
+    Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
+    Text("Это список для проверки комплектации. Для всех пунктов поддержка и текущее состояние неизвестны.")
+    Card(Modifier.fillMaxWidth()){
+        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(online)evidence28(results) else "Нет подключения к автомобилю")
+            Text("Опрос на стоянке читает ответы блоков и счётчики ошибок. Он не считывает заводскую конфигурацию.",style=MaterialTheme.typography.bodySmall)
+            Button(enabled=!busy,onClick=if(online)scan else connect,modifier=Modifier.fillMaxWidth()){
+                Text(if(busy)"Подождите…" else if(online)"Опросить блоки" else "К подключению ELM327")
+            }
+            if(online && results.isNotEmpty()){
+                results.forEach{(key,value)->Text("$key • $value",style=MaterialTheme.typography.bodySmall)}
+                OutlinedButton(enabled=canExport && !busy,onClick=export){Text("Сохранить ответы блоков")}
+            }
+        }
+    }
+    options28.forEach{(title,items)->
+        OutlinedButton(onClick={group=if(group==title)"" else title},modifier=Modifier.fillMaxWidth()){
+            Text(title+if(group==title)" ▴" else " ▾")
+        }
+        if(group==title)items.forEach{Text("• $it")}
+    }
+    Text("Для активации нужны подтверждённая схема параметров конкретного блока, совместимый адаптер и проверенная резервная копия. Сохранённые ответы блоков для восстановления не подходят.",style=MaterialTheme.typography.bodySmall)
+}

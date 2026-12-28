@@ -16,8 +16,6 @@ import java.io.File
 @Composable
 internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
     val v=state.values
-    val ctx25=LocalContext.current
-    val price25=remember{ctx25.getSharedPreferences("diagnostic_settings",0).getString("price23","")?.replace(',','.')?.toDoubleOrNull()}
     var finishing by remember { mutableStateOf(TripService.finishing) }
     Surface(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -29,7 +27,6 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                 if(state.motorMs>0) Text("Работа двигателя • %.1f мин".format(state.motorMs/60000.0))
                 if(state.motorMs>0)Text("На месте с двигателем • %.1f мин".format(state.idle25/60000.0))
                 if(state.windows25.isNotEmpty())Text(state.windows25)
-                if((state.measuredLiters ?: 0.0)>0 && price25!=null && price25>0)Text("За учтённое топливо ≈ %.2f ₽".format(price25*(state.measuredLiters ?: 0.0)))
                 if(state.message=="Подготовка ZIP…") LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if(state.ready) Text("Запись активна. Экран можно заблокировать.")
                 else Text("Дождитесь статуса «Запись идёт» до начала движения.")

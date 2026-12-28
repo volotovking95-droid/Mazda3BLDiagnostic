@@ -98,7 +98,6 @@ private fun DiagnosticScreen(
     var sessionFiles by remember { mutableStateOf(sessionStore.list()) }
     var activeSession by remember { mutableStateOf<java.io.File?>(null) }
     var sessionPaused by remember { mutableStateOf(false) }
-    var autoSession by remember { mutableStateOf(context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE).getBoolean("autoSession",false)) }
     var viewedSession by remember { mutableStateOf<java.io.File?>(null) }
     var viewedStats by remember { mutableStateOf<Map<String, SampleStats>>(emptyMap()) }
     var comparisonSession by remember { mutableStateOf<java.io.File?>(null) }
@@ -200,12 +199,6 @@ private fun DiagnosticScreen(
     var log by remember { mutableStateOf("Готов к подключению. Выбери ранее сопряжённый ELM327.") }
     var connected by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
-    LaunchedEffect(connected, autoSession) {
-        if (connected && autoSession && activeSession == null) {
-            try { activeSession = sessionStore.start(false); sessionPaused = false; sessionError = ""; sessionFiles = sessionStore.list() }
-            catch (e: Exception) { sessionError = e.message ?: "Не удалось начать запись" }
-        }
-    }
     var reconnectEnabled by remember { mutableStateOf(false) }
     var reconnectJob by remember { mutableStateOf<Job?>(null) }
     var exchangeLog by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -261,9 +254,10 @@ private fun DiagnosticScreen(
     var showClearDtcDialog by remember { mutableStateOf(false) }
     var socket by remember { mutableStateOf<BluetoothSocket?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(3) }
+    var symptom28 by remember { mutableStateOf(symptoms28.keys.first()) }
     val settings = remember { context.getSharedPreferences("diagnostic_settings", android.content.Context.MODE_PRIVATE) }
-    var retryAllowed by remember { mutableStateOf(settings.getBoolean("retryAllowed",true)) }
+    var retryAllowed by remember { mutableStateOf(settings.getBoolean("retryAllowed",false)) }
     var retries by remember { mutableIntStateOf(0) }
     var tank by remember { mutableStateOf(MazdaBL.capacity(settings.getString("tankLiters", null)).toString()) }
     fun saveTank(text: String) {
@@ -295,9 +289,9 @@ private fun DiagnosticScreen(
     var warningVoltage by remember { mutableFloatStateOf(settings.getFloat("warningVoltage",12f).coerceIn(11f,13f)) }
     var warningSound by remember { mutableStateOf(settings.getBoolean("warningSound",false)) }
     var mil by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(brightnessKey,dashboardBrightness,warningTemp,warningVoltage,warningSound,autoSession) {
+    LaunchedEffect(brightnessKey,dashboardBrightness,warningTemp,warningVoltage,warningSound) {
         settings.edit().putFloat(brightnessKey,dashboardBrightness).putFloat("warningTemp",warningTemp)
-            .putFloat("warningVoltage",warningVoltage).putBoolean("warningSound",warningSound).putBoolean("autoSession",autoSession).apply()
+            .putFloat("warningVoltage",warningVoltage).putBoolean("warningSound",warningSound).apply()
     }
     var demoMode by remember { mutableStateOf(false) }
     var demoScenario by remember { mutableStateOf(0) }
@@ -706,6 +700,8 @@ private fun DiagnosticScreen(
         val started = android.os.SystemClock.elapsedRealtime()
         val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • ${BuildConfig.VERSION_NAME}",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
+        log.add("Симптом • $symptom28")
+        log.add(symptoms28[symptom28].orEmpty())
         fun stage(name: String) {
             checkProgress = name
             log.add("\n$name")
@@ -721,7 +717,7 @@ private fun DiagnosticScreen(
             for (cmd in listOf("ATI","ATDP","ATRV")) log.add("$cmd  " + ask(cmd).ifBlank { "нет ответа" })
             stage("2/4 • Данные OBD-II")
             val v = decodeHexResponse(ask("010D"),"41","0D").firstOrNull()
-            check(v == null || v == 0) { "Обнаружено движение. Повторите на стоянке." }
+            check(v == 0) { "Остановка не подтверждена. Проверьте связь и повторите на стоянке." }
             log.add("Скорость: ${v ?: "—"} км/ч")
             val snapshot = mutableMapOf<String,Double>()
             for ((pid,label) in frameLabels) {
@@ -1039,7 +1035,6 @@ private fun DiagnosticScreen(
     var fullDashboard by remember { mutableStateOf(false) }
     var landscapeDashboard by remember { mutableStateOf(false) }
     val activity = context as? android.app.Activity 
-    var recordOnConnect by remember { mutableStateOf(settings.getBoolean("recordOnConnect",false)) }
     fun startRoad() {
         if (TripService.state.value.active || connecting || readingCodes || discovering) return
         val device=selected
@@ -1060,21 +1055,7 @@ private fun DiagnosticScreen(
         }
     }
     val road by TripService.state.collectAsState()
-    var autoAddress by remember { mutableStateOf(settings.getString("autoRoad",null)) }
-    var checkedLaunch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if(!checkedLaunch) {
-            checkedLaunch=true
-            val wanted=autoAddress
-            if(wanted!=null && !road.active && hasPermission() && !connected && !demoMode) {
-                val paired=runCatching { adapter?.bondedDevices?.firstOrNull { it.address==wanted } }.getOrNull()
-                if(paired!=null && activity?.isFinishing==false) {
-                    selected=paired
-                    startRoad()
-                }
-            }
-        }
-    }
+
     val hot=if(road.active) (road.values["coolant"] ?: -40.0)>=warningTemp else connected && !demoMode && hotAlert
     val low=if(road.active) (road.values["rpm"] ?: 0.0)>=500 && (road.values["ecuVoltage"] ?: 100.0)<warningVoltage else connected && !demoMode && lowAlert
     VoiceWarning(listOfNotNull(if(hot) "Высокая температура охлаждающей жидкости" else null,
@@ -1140,32 +1121,13 @@ private fun DiagnosticScreen(
             }
             item { Restore23(road.message) }
             item {
-                androidx.compose.material3.ScrollableTabRow(selectedTabIndex = selectedTab,edgePadding=0.dp) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Приборы", maxLines = 1, softWrap = false, fontSize = 11.sp) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Данные", maxLines = 1, softWrap = false, fontSize = 11.sp) }
-                    )
-                    Tab(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        text = { Text("Ошибки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
-                    )
-                    Tab(
-                        selected = selectedTab == 3,
-                        onClick = { selectedTab = 3 },
-                        text = { Text("Блоки", maxLines = 1, softWrap = false, fontSize = 11.sp) }
-                    )
-                    Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
-                    Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Здоровье",fontSize=11.sp) })
-                    Tab(selected=selectedTab==6,onClick={selectedTab=6},text={Text("Сервис",fontSize=11.sp)})
-                    Tab(selected=selectedTab==7,onClick={selectedTab=7},text={Text("Инженер",fontSize=11.sp)})
+                val tabs28=listOf(3 to "Проверка",1 to "Связь и данные",6 to "Скрытые функции",2 to "Ошибки",0 to "Приборы",4 to "Сессии",5 to "Анализ",7 to "ELM327")
+                androidx.compose.material3.ScrollableTabRow(selectedTabIndex=tabs28.indexOfFirst{it.first==selectedTab},edgePadding=0.dp){
+                    tabs28.forEach{(id,title)->
+                        Tab(selected=selectedTab==id,onClick={selectedTab=id},text={Text(title,fontSize=12.sp,maxLines=1)})
+                    }
                 }
+
             }
             if (selectedTab == 0) {
                 item {
@@ -1275,19 +1237,24 @@ private fun DiagnosticScreen(
                     }
                 }
                 item { VehicleProfileCard(tank) { saveTank(MazdaBL.tankLiters.toString()) } }
-                item {
-                    TripPanel(if (demoActive) simulator else drive, demoActive,
-                        if (demoActive && demoScenario != 3) demoFuel.toDouble() else if (connected) fuelLevel else null,
-                        tank, { saveTank(it) },
-                        { if (demoActive) simulator = DriveLog() else drive = DriveLog() })
-                }
+
             } else if(selectedTab==7){
                 item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Engineer25(timing25,exchangeLog,profile25 ?: settings.getString("device24",null),supportedPids,moduleResults,connected && !connecting)
+                    Updates24()
                 } }
             } else if(selectedTab==6){
-                item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ ServiceBook() } }
-                item { Column { Updates24() } }
+                item { Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    Options28(connected && !demoMode,connecting || discovering || readingCodes,moduleResults,
+                        {selectedTab=1},{scope.launch{scanStandardCanAddresses(true)}},{
+                            pendingText="Mazda 3 BL • ответы блоков, не резервная копия конфигурации\n"+evidence28(moduleResults)+"\n"+
+                                moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}
+                            textSaver.launch("Mazda-modules-${System.currentTimeMillis()}.txt")
+                        },pendingText==null)
+                    if(connected)Text(discoveryStatus)
+                    if(savedNotice.isNotBlank())Text(savedNotice)
+                } }
+
             } else if (selectedTab == 5) {
                 item { if(connected && linkNote.isNotEmpty()) Text(linkNote) }
                 item { Column { Overview23(road.message,warningTemp,warningVoltage) } }
@@ -1312,10 +1279,7 @@ private fun DiagnosticScreen(
                         TextButton(enabled = activeSession != null, onClick = { sessionPaused = !sessionPaused }) { Text(if (sessionPaused) "Продолжить" else "Пауза") }
                         TextButton(enabled = activeSession != null, onClick = { activeSession = null; sessionPaused = false; sessionFiles = sessionStore.list() }) { Text("Завершить") }
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Switch(checked = autoSession, onCheckedChange = { autoSession = it })
-                        Text("Автозапись при подключении", modifier = Modifier.padding(start = 8.dp))
-                    }
+
                     if (activeSession != null && !connected && activeSession?.name?.startsWith("obd_") == true) Text("Связь отсутствует. Записанные данные сохранены; ожидаем подключения.")
                     if (viewedSession != null && comparisonSession != null && viewedSession != comparisonSession) {
                         Text("Сравнение: основная → выбранная", style = MaterialTheme.typography.titleMedium)
@@ -1374,9 +1338,14 @@ private fun DiagnosticScreen(
                     Card {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Проверка автомобиля",style=MaterialTheme.typography.titleLarge)
+                            Text(status)
+                            OutlinedButton(onClick={selectedTab=1},modifier=Modifier.fillMaxWidth()){
+                                Text(if(connected)"Данные и запись сессии" else "Подключить ELM327")
+                            }
+                            Symptoms28(symptom28){symptom28=it}
                             Text("На стоянке, с включённым зажиганием. Опрос временно приостановит Live. Ошибки сохранятся в ЭБУ.")
                             Button(onClick={ scope.launch { runVehicleCheck() } },
-                                enabled=connected && !connecting && !discovering && !readingCodes,modifier=Modifier.fillMaxWidth()) {
+                                enabled=connected && !demoMode && !connecting && !discovering && !readingCodes,modifier=Modifier.fillMaxWidth()) {
                                 Text(checkProgress.ifBlank { "Проверить автомобиль" })
                             }
                             if(checkProgress.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1441,34 +1410,21 @@ private fun DiagnosticScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(enabled=!connected && !connecting, onClick = { loadPaired() }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
                             Button(
-                                onClick = { if (connected) disconnect() else if(recordOnConnect) startRoad() else connect() },
+                                onClick = { if (connected) disconnect() else connect() },
                                 enabled = !connecting && (connected || selected != null),
                                 modifier = Modifier.weight(1f)
-                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else if(recordOnConnect) "Подключить и записать" else "Подключить") }
+                            ) { Text(if (connected) "Отключить" else if (connecting) "Подключение…" else "Подключить") }
                         }
                         Text("Состояние: $status")
                         Text("Bluetooth Classic SPP • ELM327 / совместимый vLinker. Протокол выбирает адаптер. Переключение MS-CAN не подтверждено.",style=MaterialTheme.typography.bodySmall) 
                         HorizontalDivider()
                         Text("Сбор данных для диагностики",style=MaterialTheme.typography.titleMedium)
-                        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                            Switch(checked=autoAddress!=null,enabled=autoAddress!=null || selected!=null,onCheckedChange={ enabled ->
-                                autoAddress=if(enabled) selected?.address else null
-                                settings.edit().putString("autoRoad",autoAddress).apply()
-                            })
-                            Text("Подключать выбранный ELM и начинать запись при открытии приложения")
-                        }
                         UpdateSwitch(settings)
-                        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                            Switch(checked=recordOnConnect,enabled=!connecting,onCheckedChange={
-                                recordOnConnect=it
-                                settings.edit().putBoolean("recordOnConnect",it).apply()
-                            })
-                            Text("Записывать при подключении из приложения",modifier=Modifier.weight(1f))
-                        }
+
                         Text("Выберите адаптер. Для записи запуска включите зажигание на стоянке. Дождитесь записи до начала движения. Режим использует отдельное соединение вместо Live.",style=MaterialTheme.typography.bodySmall)
-                        if (!recordOnConnect || connected) {
-                            Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connecting && !readingCodes && !discovering,onClick={startRoad()}) { Text("Начать запись поездки") }
-                        }
+                            Button(modifier=Modifier.fillMaxWidth(),enabled=selected!=null && !connecting && !readingCodes && !discovering,onClick={startRoad()}) { Text("Записать диагностику в ZIP") }
+
+
                         Text("Внутри ZIP: параметры, отчёт и журнал обмена. При запуске текущая CSV-сессия завершается. Запись хранится на телефоне.",style=MaterialTheme.typography.bodySmall)
                         RoadExports(road.message)
                         HorizontalDivider()
@@ -2426,8 +2382,6 @@ private fun DataTile(title: String, value: String, unit: String, modifier: Modif
     }
 }
 
-
-
 private data class DtcInfo(val code: String, val title: String, val causes: String, val checks: String)
 private val commonDtcCodes = listOf(
  DtcInfo("P0117","Низкий сигнал датчика температуры ОЖ","цепь ECT или датчик","сопоставить ОЖ и температуру воздуха до холодного запуска, проверить разъём"),
@@ -2472,8 +2426,6 @@ private fun dtcInfo(code: String): DtcInfo = commonDtcCodes.firstOrNull { it.cod
  code.startsWith("U") -> DtcInfo(code,"Связь между электронными блоками","низкое напряжение, плохая масса, CAN-проводка или потеря связи","аккумулятор, массы, предохранители и сетевые коды")
  else -> DtcInfo(code,"Неизвестный код","недостаточно данных для расшифровки","уточнить формат кода и прочитать совместимым прибором")
 }
-
-
 
 private data class ReferenceParameter(
     val key: String, val title: String, val unit: String,
