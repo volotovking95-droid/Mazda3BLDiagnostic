@@ -127,19 +127,7 @@ class TripService : Service() {
         val output=channel.outputStream
         output.write((cmd+"\r").toByteArray(Charsets.US_ASCII))
         output.flush()
-        val until=SystemClock.elapsedRealtime()+if(cmd=="ATZ" || cmd=="0100") 9000L else 3000L
-        val buf=ByteArray(1024)
-        val reply=StringBuilder()
-        while(SystemClock.elapsedRealtime()<until) {
-            val n=input.available()
-            if(n<=0) {delay(8); continue}
-            val size=input.read(buf,0,minOf(n,buf.size))
-            if(size<0) throw IOException("EOF")
-            reply.append(String(buf,0,size,Charsets.US_ASCII))
-            if(reply.contains('>')) return reply.toString().substringBefore('>').trim()
-            if(reply.length>32768) break
-        }
-        throw IOException("ELM timeout")
+        return readElmFrame(input,if(cmd=="ATZ" || cmd=="0100") 9000L else 3000L){SystemClock.elapsedRealtime()}
     }
 
     private fun closeConnection() {

@@ -11,6 +11,7 @@ internal data class TripState(val active:Boolean=false, val message:String="", v
 internal class TripEngine(
     val storage: TripFiles, val clock:()->Long, val publish:(TripState)->Unit
 ) {
+    private val quality=CycleQuality()
     private val review = TripReview()
     var pauseMs=0L
     var count=0
@@ -197,7 +198,7 @@ internal class TripEngine(
             current.remove("motionGear")
             if(gear!=previousGear) { event("Передача (${if(direct!=null) "A4" else "расчёт"}): ${gear ?: "—"}"); previousGear=gear }
             current.putAll(fresh)
-            if (direct == null) current.remove("gearRatio")
+            if (direct == null) { current.remove("gearRatio"); current.remove("gearStatusRaw"); current.remove("gearFlags") }
             fresh.keys.forEach { times[it]=now }
             current.keys.removeAll { key -> now-(times[key] ?: 0L) > when(key) { "rpm","speed","motionGear","gearEstimate","gearRatio" -> 2200L; "fuelRate","maf","fuelLoop" -> 5000L; else -> 60000L } }
             if (rpm==null || rpm==0.0) { current.remove("fuelRate"); current.remove("maf") }
@@ -208,7 +209,7 @@ internal class TripEngine(
             latency=0.8*latency+0.2*(now-start)
             if(latency>500) slowLink=true else if(latency<320) slowLink=false
             val stopped=window.update(now,speed,rpm)
-            if(speed!=null) parked=stopped
+            parked=stopped && speed==0.0
             if(index==1) fresh["connection"]=connects.toDouble()
             val previousStarts = review.insights.start.captured
             review.accept(now,fresh)
@@ -217,6 +218,8 @@ internal class TripEngine(
                 settled=if (rpm!=null && rpm>=500) settled+1 else 0
                 if (settled>=3 || (speed ?: 0.0)>0) fastStart=false
             }
+            quality.add(rpm,speed,now-start)
+            if(Jarvis.active.value) Jarvis.event("Поездка • данные",fresh.toString())
             storage.sample(now,fresh)
             if(rpm!=null || speed!=null) {
                 if(rpm!=null && speed!=null) count++
@@ -246,7 +249,7 @@ internal class TripEngine(
             if(lost>=4) throw IOException("No PCM response")
             if(index%50==0 && storage.dir.usableSpace < 16000000) throw IllegalStateException("Недостаточно места")
         }
-        if (count>0 && current["speed"]==0.0 && (current["rpm"] ?: 0.0)>0) {
+        if (count>0 && clock()-lastGood<=2200 && current["speed"]==0.0 && (current["rpm"] ?: 0.0)>0) {
             event("После поездки")
             diagnostics({ask(it)},deferredScan)
         }
@@ -254,6 +257,7 @@ internal class TripEngine(
     fun summary(reason:String) {
         event(reason)
         event(review.report())
+        event(quality.report())
         event(exchangeStats(java.io.File(storage.dir,"elm.tsv")))
         event("TFT • температуру масла не выводим без проверки назначения DID и масштаба.")
         event("Полных циклов: $count • соединений: $connects • запросов: $total • нет данных: $empty • ошибок обмена: $failures")

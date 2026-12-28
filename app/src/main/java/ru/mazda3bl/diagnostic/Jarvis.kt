@@ -27,10 +27,10 @@ internal object Jarvis {
     val active=MutableStateFlow(false)
     val info=MutableStateFlow("Запись выключена")
     val live=MutableStateFlow("")
-    private var queue:kotlinx.coroutines.channels.Channel<String>?=null
+    @Volatile private var queue:kotlinx.coroutines.channels.Channel<String>?=null
     private var sender:Job?=null
     private val io=CoroutineScope(SupervisorJob()+Dispatchers.IO)
-    private var lost=0
+    @Volatile private var lost=0
     @Synchronized fun event(kind:String,data:String){
         val q=queue ?: return
         val row=JSONObject().put("time",System.currentTimeMillis()).put("kind",kind)
@@ -60,11 +60,11 @@ internal object Jarvis {
         active.value=true
         info.value="Запуск"
         val state=MutableStateFlow(if(url.isEmpty()) "Локально" else "Ожидание HTTPS")
-        val pending=java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val pending=DeliveryBuffer()
         val upload=if(url.isBlank()) null else io.launch {
             while(isActive){
                 delay(5000)
-                val batch=pending.take(100)
+                val batch=pending.batch()
                 if(batch.isEmpty()) continue
                 try {
                     val c=URI(url).toURL().openConnection() as HttpsURLConnection
@@ -77,14 +77,16 @@ internal object Jarvis {
                         c.setRequestProperty("Authorization","Bearer "+key)
                         c.setRequestProperty("Content-Type","application/x-ndjson")
                         ensureActive()
-                        c.outputStream.use { it.write(batch.joinToString("\n").toByteArray()) }
+                        c.outputStream.use { it.write(batch.joinToString("\n"){it.body}.toByteArray()) }
                         val code=c.responseCode
                         if(code in 200..299){
-                            repeat(batch.size){pending.poll()}
+                            pending.confirm(batch.last().id)
                             state.value="Доставлено "+java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.US).format(java.util.Date())
                         } else state.value="HTTP "+code
                     } finally { c.disconnect() }
-                } catch(e:Exception){state.value="Нет доставки • "+e.javaClass.simpleName}
+                } catch(e:CancellationException){throw e}
+                catch(e:Exception){state.value="Нет доставки • "+e.javaClass.simpleName}
+                if(isActive && queue===q) info.value=state.value+" • очередь "+pending.size()+" • вытеснено "+pending.evicted()
             }
         }
         sender=upload
@@ -99,10 +101,9 @@ internal object Jarvis {
                         out.write(row); out.newLine(); out.flush()
                         n++
                         if(upload!=null){
-                            if(pending.size>=1000) pending.poll()
                             pending.offer(row)
                         }
-                        info.value=state.value+" • событий "+n+" • очередь "+pending.size+" • потерь "+lost
+                        info.value=state.value+" • событий "+n+" • очередь "+pending.size()+" • вытеснено "+pending.evicted()+" • потерь "+lost
                     }
                 }
             } catch(e:Exception){error="Ошибка записи: "+e.javaClass.simpleName}
@@ -110,12 +111,12 @@ internal object Jarvis {
                 upload?.cancel()
                 synchronized(Jarvis){
                     queue=null
-                    info.value=error+" Сохранено событий: "+n+" • потерь "+lost+" • без подтверждения "+pending.size
+                    info.value=error+" Сохранено событий: "+n+" • потерь "+lost+" • без подтверждения "+pending.size()+" • вытеснено "+pending.evicted()
                     active.value=false
                 }
             }
         }
-        event("Старт","0.17.0")
+        event("Старт",BuildConfig.VERSION_NAME)
     }
 }
 
@@ -152,9 +153,12 @@ internal fun JarvisPanel(connected:Boolean,demo:Boolean){
             Button(enabled=validReceiver(url)&&token.matches(Regex("[a-zA-Z0-9_-]{32,128}")),onClick={Jarvis.start(ctx,url,token);token=""}){Text("Записывать и отправлять")}
             val logs=remember(on,result){ctx.noBackupFilesDir.listFiles()?.filter{it.name.startsWith("jarvis-") && it.extension=="jsonl"}?.sortedByDescending{it.name}.orEmpty()}
             Text(result)
-            logs.take(10).forEach { f ->
-                TextButton(onClick={selected=f;export.launch(f.name)}){Text("Сохранить "+f.name)}
+            var limit by remember { mutableIntStateOf(10) }
+            Text("Журналы: "+logs.size+" • "+logs.sumOf{it.length()}/1024+" КБ")
+            logs.take(limit).forEach { f ->
+                TextButton(onClick={selected=f;export.launch(f.name)}){Text("Сохранить "+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",java.util.Locale.US).format(java.util.Date(f.lastModified()))+" • "+f.length()/1024+" КБ")}
             }
+            if(limit<logs.size) TextButton(onClick={limit+=10}){Text("Показать ещё")}
         }
         Text("До 32 МБ за сеанс. В сети повторяются последние 1000 событий до остановки. Полный журнал остаётся на телефоне. Для работы с погашенным экраном включите запись поездки.")
     }

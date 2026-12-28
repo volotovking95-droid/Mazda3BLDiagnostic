@@ -336,29 +336,7 @@ private fun DiagnosticScreen(
             val input = s.inputStream
             out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
             out.flush()
-            val buffer = ByteArray(1024)
-            val result = StringBuilder()
-            val deadline = android.os.SystemClock.elapsedRealtime() + if (cmd == "ATZ" || cmd == "0100") 8000L else 2500L
-            while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                try {
-                    val available = input.available()
-                    if (available > 0) {
-                        if (result.length > 32768) throw IOException("ELM327: превышен размер ответа")
-                        val count = input.read(buffer, 0, minOf(buffer.size, available))
-                        if (count > 0) {
-                            val part = String(buffer, 0, count, Charsets.US_ASCII)
-                            result.append(part)
-                            if (part.contains(">") || result.contains(">")) break
-                        }
-                    } else {
-                        delay(8)
-                    }
-                } catch (e: IOException) {
-                    throw e
-                }
-            }
-            if (!result.contains(">")) throw IOException("ELM327: нет завершённого ответа")
-            result.toString().replace(">", "").trim()
+            readElmFrame(input,if(cmd=="ATZ" || cmd=="0100") 8000L else 2500L){android.os.SystemClock.elapsedRealtime()}
         }
         } catch (e: CancellationException) {
             requestCount--
@@ -692,7 +670,7 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
-        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • 0.19.0",
+        val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • ${BuildConfig.VERSION_NAME}",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
         fun stage(name: String) {
             checkProgress = name
@@ -1053,7 +1031,12 @@ private fun DiagnosticScreen(
         if(low) "Низкое напряжение" else null).joinToString(". "))
     UpdateNotice(settings)
     if (road.active) {
-        RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
+        if(monitoring) {
+            androidx.compose.foundation.layout.Column {
+                TextButton(onClick={Jarvis.stop()}) { Text("Джарвис • остановить журнал и передачу") }
+                RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
+            }
+        } else RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
         return
     }
     DisposableEffect(fullDashboard, landscapeDashboard, activity) {
@@ -1101,7 +1084,7 @@ private fun DiagnosticScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MAZDA 3 BL  •  0.19.0", style = MaterialTheme.typography.titleMedium)
+                        Text("MAZDA 3 BL  •  ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
                         Text("2010  ·  1.6 бензин  ·  АКПП", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = onToggleNightMode) { Text(if (nightMode) "Дневной режим" else "Ночной режим") }
