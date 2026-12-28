@@ -28,6 +28,7 @@ internal class Distance25 {
 }
 
 internal class Dynamics25 {
+ private val tracked=arrayOf("iat","coolant","load","acceleratorD")
  private val recent=mutableMapOf<String,Pair<Long,Double>>()
  private val shifts=mutableMapOf<String,Int>()
  private var off=true
@@ -55,7 +56,7 @@ internal class Dynamics25 {
  fun feed(t:Long,v:Map<String,Double>,closed:Boolean){
     fun last(k:String,limit:Long)=recent[k]?.takeIf{t-it.first in 0L..limit}?.second
     val old=last("acceleratorD",2000)
-    for(k in listOf("iat","coolant","load","acceleratorD"))v[k]?.let{recent[k]=t to it}
+    for(k in tracked)v[k]?.let{recent[k]=t to it}
     val c=last("coolant",15000)
     val a=last("iat",5000)
     val r=v["rpm"]
@@ -159,10 +160,11 @@ internal class Incident25(private val file:File,private val note:(String)->Unit)
 }
 
 internal class Timing25 {
+ private val measuredCommand=Regex("01[0-9A-F]{2}|ATRV")
  private class Stat(var n:Int=0,var bad:Int=0,var sum:Long=0,var peak:Long=0)
  private val all=sortedMapOf<String,Stat>()
  fun add(cmd:String,ms:Long,ok:Boolean){
-    if(!cmd.matches(Regex("01[0-9A-F]{2}|ATRV")))return
+    if(!cmd.matches(measuredCommand))return
     val s=all.getOrPut(cmd){Stat()}
     s.n++;s.sum+=ms;s.peak=maxOf(s.peak,ms);if(!ok)s.bad++
  }

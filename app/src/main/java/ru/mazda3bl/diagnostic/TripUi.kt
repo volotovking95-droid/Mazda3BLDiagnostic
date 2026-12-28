@@ -29,7 +29,7 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                 if(state.motorMs>0) Text("Работа двигателя • %.1f мин".format(state.motorMs/60000.0))
                 if(state.motorMs>0)Text("На месте с двигателем • %.1f мин".format(state.idle25/60000.0))
                 if(state.windows25.isNotEmpty())Text(state.windows25)
-                if(state.drive.liters>0 && price25!=null && price25>0)Text("За учтённое топливо ≈ %.2f ₽".format(price25*state.drive.liters))
+                if((state.measuredLiters ?: 0.0)>0 && price25!=null && price25>0)Text("За учтённое топливо ≈ %.2f ₽".format(price25*(state.measuredLiters ?: 0.0)))
                 if(state.message=="Подготовка ZIP…") LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if(state.ready) Text("Запись активна. Экран можно заблокировать.")
                 else Text("Дождитесь статуса «Запись идёт» до начала движения.")
@@ -152,7 +152,7 @@ internal fun RoadExports(message:String) {
                     scope.launch {
                         try {
                             notice=withContext(Dispatchers.IO) {
-                                val archive=TripArchive.prepare(dir,context.cacheDir)
+                                val archive=TripRestore.recover(dir,context.cacheDir)
                                 check(File(dir,"recording").delete())
                                 "Архив восстановлен"+backupTrip(context,archive)
                             }

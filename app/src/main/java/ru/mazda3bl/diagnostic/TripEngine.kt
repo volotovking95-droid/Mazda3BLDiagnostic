@@ -6,7 +6,7 @@ import kotlin.math.max
 
 internal data class TripState(val active:Boolean=false, val message:String="", val count:Int=0,
     val values:Map<String,Double> = emptyMap(), val gear:String?=null, val drive:DriveLog=DriveLog(),
-    val elapsed:Long=0, val ready:Boolean=false, val pathKm:Double?=null, val motorMs:Long=0,val idle25:Long=0,val windows25:String="")
+    val elapsed:Long=0, val ready:Boolean=false, val pathKm:Double?=null, val motorMs:Long=0,val idle25:Long=0,val windows25:String="",val measuredLiters:Double?=null)
 
 internal class TripEngine(
     val storage: TripFiles, val clock:()->Long, val publish:(TripState)->Unit
@@ -262,7 +262,7 @@ internal class TripEngine(
                 else -> "Проверка данных…"
             }
             publish(TripState(true,message,count,current.toMap(),gear,drive,now,ok && count>1,
-                review.distance.takeIf { review.speedMs>0 },review.runningMs,review.idleMs,ranges25))
+                review.distance.takeIf { review.speedMs>0 },review.runningMs,review.idleMs,ranges25,review.liters23))
             if(deferredScan && stopped && !stop()) {
                 event("Отложенная проверка после 8 с стоянки")
                 diagnostics({ask(it)},true)

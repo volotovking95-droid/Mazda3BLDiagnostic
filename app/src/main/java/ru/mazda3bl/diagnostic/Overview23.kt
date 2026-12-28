@@ -120,12 +120,7 @@ internal fun Restore23(message:String){
                 ensureActive()
                 if(TripService.state.value.active) break
                 try {
-                    val csv=File(dir,"samples.csv")
-                    if(!csv.isFile || !csv.useLines { lines-> lines.any { line->
-                        val v=line.split(',',limit=4)
-                        v.size==4 && v[1].toLongOrNull()!=null && v[3].toDoubleOrNull()?.isFinite()==true
-                    } }) continue
-                    TripArchive.prepare(dir,ctx.cacheDir)
+                    TripRestore.recover(dir,ctx.cacheDir)
                     if(File(dir,"recording").delete()) saved++
                 } catch(e:CancellationException){throw e} catch(_:Exception){}
             }

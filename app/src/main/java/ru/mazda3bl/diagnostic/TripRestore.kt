@@ -63,8 +63,7 @@ internal object TripRestore {
         }
     }
 
-    private fun validate(dir: File): Long {
-        val samples = File(dir,"samples.csv")
+    private fun validate(dir: File, samples: File = File(dir,"samples.csv")): Long {
         val trace = File(dir,"elm.tsv")
         val report = File(dir,"report.txt")
         checkLines(samples,256)
@@ -74,13 +73,15 @@ internal object TripRestore {
         require(trace.bufferedReader().use { it.readLine() }=="unix_ms\telapsed_ms\tcommand\tlatency_ms\tresponse")
         var start = -1L
         var rows = 0
+        var previous = -1L
         samples.bufferedReader().use { reader ->
             require(reader.readLine()=="unix_ms,elapsed_ms,parameter,value")
             reader.forEachLine { row ->
                 val f = row.split(',',limit=4)
                 require(f.size==4 && parameter.matches(f[2]) && f[3].toDouble().isFinite())
                 val elapsed = f[1].toLong()
-                require(elapsed in 0L..86400000L)
+                require(elapsed in 0L..86400000L && elapsed >= previous)
+                previous = elapsed
                 val unix = f[0].toLong()
                 require(unix in 100000000000L..9999999999999L)
                 if (start<0) start=unix-elapsed
@@ -89,6 +90,38 @@ internal object TripRestore {
         }
         require(start>0) { "Нет измерений" }
         return start
+    }
+
+    @Synchronized fun recover(dir: File, cache: File): File {
+        require(File(dir,"recording").isFile)
+        for ((name,limit) in limits) require(File(dir,name).length() in 1L..limit)
+        val csv=File(dir,"samples.csv")
+        try {
+            validate(dir)
+        } catch (bad: IllegalArgumentException) {
+            // Repair only an incomplete final line. Never discard an interior error.
+            val temp=File.createTempFile("repair-", ".tmp", dir)
+            try {
+                csv.copyTo(temp,overwrite=true)
+                java.io.RandomAccessFile(temp,"rw").use { file ->
+                    val end=file.length()
+                    var p=end
+                    while(p>0 && end-p<=256){
+                        file.seek(p-1)
+                        if(file.read()==10) break
+                        p--
+                    }
+                    if(p==end || p==0L || end-p>256) throw bad
+                    file.setLength(p)
+                }
+                validate(dir,temp)
+                val backup=File(dir,"samples.csv.bak")
+                if(!backup.exists()) csv.copyTo(backup)
+                check(fingerprint(csv).contentEquals(fingerprint(backup)))
+                Files.move(temp.toPath(),csv.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } finally { temp.delete() }
+        }
+        return TripArchive.prepare(dir,cache)
     }
 
     data class Result(val dir: File, val added: Boolean)

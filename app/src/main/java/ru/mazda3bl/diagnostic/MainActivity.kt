@@ -380,6 +380,7 @@ private fun DiagnosticScreen(
     suspend fun pollOnce() = pollMutex.withLock {
         if (!connected) return@withLock
         if (discovering || readingCodes) { delay(80); return@withLock }
+        val pollSocket = socket
         val cycleStartedAt = android.os.SystemClock.elapsedRealtime()
         var coreResponses = 0
         try {
@@ -529,12 +530,13 @@ private fun DiagnosticScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (socket !== pollSocket) return@withLock
             rpm = "--"; speed = "--"; coolant = "--"; voltage = "--"
             currentGear = null; fuelLevel = null; odometer = null; mil = null; readings = emptyMap()
             consecutiveFailures++
             autoLink.observe(android.os.SystemClock.elapsedRealtime()-cycleStartedAt,0)?.let{linkNote=it}
             status = "Ошибка обмена с ЭБУ"
-            if (consecutiveFailures >= 3) {
+            if ((e is IOException || consecutiveFailures >= 3) && socket === pollSocket) {
                 connected = false
                 try { socket?.close() } catch (_: Exception) {}
                 socket = null
@@ -1097,7 +1099,7 @@ private fun DiagnosticScreen(
     }
     androidx.activity.compose.BackHandler(enabled = fullDashboard) { fullDashboard = false; landscapeDashboard = false }
     if (fullDashboard) {
-        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF080B10)).padding(4.dp)) {
+        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF080B10)).safeDrawingPadding().padding(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { fullDashboard = false; landscapeDashboard = false }) { Text("Выйти") }
                 TextButton(onClick = { landscapeDashboard = !landscapeDashboard }) { Text("Поворот") }
