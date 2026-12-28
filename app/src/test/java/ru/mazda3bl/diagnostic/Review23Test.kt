@@ -61,6 +61,17 @@ class Review23Test {
         repeat(9){assertNull(a.observe(50,3))}
         assertTrue(a.observe(50,3)!!.contains("10/10"))
     }
+    @Test fun chartKeepsSpikes(){
+        val chart=Plot23()
+        repeat(100000){chart.add(it*100L,when(it){1234->999.0;1235-> -50.0;else->1.0})}
+        val points=chart.finish()
+        assertTrue(points.size<=2048)
+        assertEquals(0L,points.first().first)
+        assertEquals(9999900L,points.last().first)
+        assertEquals(999.0,points.maxOf{it.second},0.0)
+        assertEquals(-50.0,points.minOf{it.second},0.0)
+        assertTrue(points.zipWithNext().all{it.first.first<=it.second.first})
+    }
     @Test fun integration(){
         val r=TripReview()
         repeat(2){r.accept(it*1000L,off+mapOf("rpm" to 850.0,"fuelRate" to 3.6))}

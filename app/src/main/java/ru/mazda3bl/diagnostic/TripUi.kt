@@ -249,16 +249,16 @@ private fun TripPlots(dir:File) {
     LaunchedEffect(dir) {
         data=withContext(Dispatchers.IO) {
             runCatching {
-                val series=mutableMapOf<String,MutableList<Pair<Long,Double>>>()
+                val series=mutableMapOf<String,Plot23>()
                 File(dir,"samples.csv").forEachLine { row ->
                     val f=row.split(',',limit=4)
                     if(f.size==4 && f[2] in plotLabels) {
                         val t=f[1].toLongOrNull() ?: return@forEachLine
                         val v=f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEachLine
-                        series.getOrPut(f[2]) { mutableListOf() }.add(t to v)
+                        series.getOrPut(f[2]) { Plot23() }.add(t,v)
                     }
                 }
-                series.mapValues { (_,points) -> thinPlot(points) }
+                series.mapValues { (_,points) -> points.finish() }
             }.getOrElse { emptyMap() }
         }
     }

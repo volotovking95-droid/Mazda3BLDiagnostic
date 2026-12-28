@@ -181,6 +181,39 @@ internal class AutoLink23 {
             p90>800 -> "Долгий цикл"
             else -> "Все три PID отвечают"
         }
-        return "ELM327 + ЭБУ • $status\nПолных циклов $full/$len, без ответа $missing. Медиана ${sorted[len/2]} мс, 90% до $p90 мс."
+        return "ELM327 + ЭБУ • $status\nПолных циклов $full/$len, без ответа $missing. Медиана ${(sorted[len/2]+sorted[len/2-1])/2} мс, 90% до $p90 мс."
     }
+}
+
+/** Bounded, chronological extrema for the chart only. CSV stays intact. */
+internal class Plot23 {
+    private var width=100L
+    private var last=-1L
+    private class Bucket(val start:Pair<Long,Double>){
+        var min=start
+        var max=start
+        var end=start
+        fun accept(p:Pair<Long,Double>){
+            if(p.second<min.second) min=p
+            if(p.second>max.second) max=p
+            end=p
+        }
+        fun ordered()=listOf(start,min,max,end).distinct().sortedBy{it.first}
+    }
+    private var buckets=linkedMapOf<Long,Bucket>()
+    fun add(t:Long,v:Double){
+        if(t<0 || t<last || !v.isFinite()) return
+        last=t
+        val p=t to v
+        buckets.getOrPut(t/width){Bucket(p)}.accept(p)
+        while(buckets.size>512){
+            width*=2
+            val old=buckets
+            buckets=linkedMapOf()
+            for(b in old.values) for(point in b.ordered()){
+                buckets.getOrPut(point.first/width){Bucket(point)}.accept(point)
+            }
+        }
+    }
+    fun finish()=buckets.values.flatMap{it.ordered()}
 }
