@@ -6,23 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinkQualityTest {
-    @Test fun overflowWhileSending(){
-        val q=DeliveryBuffer(3)
-        repeat(3){q.offer("same")}
-        val old=q.batch()
-        repeat(2){q.offer("same")}
-        q.confirm(old.last().id)
-        q.confirm(old.last().id)
-        assertEquals(listOf(4L,5L),q.batch().map{it.id})
-        assertEquals(2L,q.evicted())
+    @Test fun emptyResponse()=runBlocking {
+        assertEquals("",readElmFrame("\r>".byteInputStream(),1000){0L})
     }
-    @Test fun batches(){
-        val q=DeliveryBuffer()
-        repeat(1050){q.offer(it.toString())}
-        assertEquals(1000,q.size())
-        assertEquals(100,q.batch().size)
-        repeat(10){q.confirm(q.batch().last().id)}
-        assertEquals(0,q.size())
+    @Test fun limitAccepted()=runBlocking {
+        val raw="A".repeat(32768)
+        assertEquals(raw,readElmFrame((raw+">").byteInputStream(),1000){0L})
     }
     @Test fun splitPrompt()=runBlocking {
         val data="A".repeat(1024)

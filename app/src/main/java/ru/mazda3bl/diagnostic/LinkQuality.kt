@@ -4,24 +4,6 @@ import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.delay
 
-internal class DeliveryBuffer(private val capacity:Int=1000) {
-    init { require(capacity>0) }
-    data class Row(val id:Long,val body:String)
-    private val rows=java.util.ArrayDeque<Row>()
-    private var next=0L
-    private var dropped=0L
-    @Synchronized fun offer(body:String) {
-        if(rows.size==capacity){rows.removeFirst(); dropped++}
-        rows.addLast(Row(++next,body))
-    }
-    @Synchronized fun batch()=rows.take(100)
-    @Synchronized fun confirm(last:Long){
-        while(rows.isNotEmpty() && rows.first.id<=last) rows.removeFirst()
-    }
-    @Synchronized fun size()=rows.size
-    @Synchronized fun evicted()=dropped
-}
-
 internal suspend fun readElmFrame(input:InputStream,timeout:Long,clock:()->Long):String {
     val started=clock()
     val buf=ByteArray(1024)

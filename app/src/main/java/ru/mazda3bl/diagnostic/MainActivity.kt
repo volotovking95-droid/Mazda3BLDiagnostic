@@ -276,10 +276,6 @@ private fun DiagnosticScreen(
     var showRange by remember { mutableStateOf(settings.getBoolean("showRange",true)) }
     var showAtf by remember { mutableStateOf(settings.getBoolean("showAtf",true)) }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
-    val monitoring by Jarvis.active.collectAsState()
-    LaunchedEffect(monitoring,connected,moduleResults) {
-        if(monitoring) Jarvis.event("Связь","ELM="+connected+" блоки="+moduleResults)
-    }
     var rateTime by remember { mutableLongStateOf(-10000L) }
     var mafTime by remember { mutableLongStateOf(-10000L) }
     var dashboardBrightness by remember { mutableFloatStateOf(settings.getFloat("brightness", 1f).coerceIn(0.35f,1f)) }
@@ -342,7 +338,6 @@ private fun DiagnosticScreen(
             requestCount--
             throw e
         } catch (e: Exception) {
-            Jarvis.event("Ошибка ELM",e.javaClass.simpleName)
             transportFailures++
             exchangeLog = (exchangeLog + "$cmd → ОШИБКА: ${e.message}").takeLast(40)
             rawHistory.add(System.currentTimeMillis(),cmd,android.os.SystemClock.elapsedRealtime()-started,"Ошибка: ${e.message}")
@@ -351,7 +346,6 @@ private fun DiagnosticScreen(
         lastLatencyMs = android.os.SystemClock.elapsedRealtime() - started
         completedRequests++
         averageLatencyMs += (lastLatencyMs - averageLatencyMs) / completedRequests
-        Jarvis.exchange(cmd,response,lastLatencyMs)
                 if (response.contains("NO DATA", true) || response.isBlank()) noDataCount++
         exchangeLog = (exchangeLog + "$cmd [${lastLatencyMs} мс] → ${response.take(240)}").takeLast(40)
         rawHistory.add(System.currentTimeMillis(),cmd,lastLatencyMs,response)
@@ -485,7 +479,6 @@ private fun DiagnosticScreen(
                 values["fuelRate"]?.takeIf { sampleMs-rateTime <= 5000 },
                 fallback)
             readings = values
-            if(Jarvis.active.value) Jarvis.event("Данные",fresh.toString())
             saveSessionSample(false, fresh)
             sampleStats = sampleStats.toMutableMap().apply {
                 fresh.forEach { (key, value) -> recordSample(get(key), value)?.let { put(key, it) } }
@@ -1031,12 +1024,7 @@ private fun DiagnosticScreen(
         if(low) "Низкое напряжение" else null).joinToString(". "))
     UpdateNotice(settings)
     if (road.active) {
-        if(monitoring) {
-            androidx.compose.foundation.layout.Column {
-                TextButton(onClick={Jarvis.stop()}) { Text("Джарвис • остановить журнал и передачу") }
-                RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
-            }
-        } else RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
+        RecordingConsole(road,dashboardBrightness,MazdaBL.capacity(tank))
         return
     }
     DisposableEffect(fullDashboard, landscapeDashboard, activity) {
@@ -1114,10 +1102,9 @@ private fun DiagnosticScreen(
                     )
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Сессии", fontSize = 11.sp, maxLines = 1) })
                     Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 }, text = { Text("Состояние",fontSize=11.sp) })
-                    Tab(selected=selectedTab==6,onClick={selectedTab=6},text={Text("Джарвис")})
                 }
             }
-            if (selectedTab == 6) { item { JarvisPanel(connected,demoMode) } } else if (selectedTab == 0) {
+            if (selectedTab == 0) {
                 item {
                     if (demoMode && !connected) {
                         TextButton(onClick = { demoMenu = !demoMenu }, modifier=Modifier.fillMaxWidth()) {

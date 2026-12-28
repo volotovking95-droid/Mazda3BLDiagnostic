@@ -219,7 +219,6 @@ internal class TripEngine(
                 if (settled>=3 || (speed ?: 0.0)>0) fastStart=false
             }
             quality.add(rpm,speed,now-start)
-            if(Jarvis.active.value) Jarvis.event("Поездка • данные",fresh.toString())
             storage.sample(now,fresh)
             if(rpm!=null || speed!=null) {
                 if(rpm!=null && speed!=null) count++
