@@ -117,6 +117,7 @@ internal class TripEngine(
         for(cmd in listOf("ATZ","ATE0","ATL0","ATS0","ATH0","ATSP0","ATAT1","ATI","ATRV")) {
             if(stop()) return
             val response=ask(cmd)
+            if(cmd in setOf("ATE0","ATL0","ATS0","ATH0","ATSP0","ATAT1") && !response.contains("OK",true)) event("ELM • $cmd не подтверждено: ${response.take(60)}")
             if(cmd=="ATI" || cmd=="ATRV") event("$cmd: $response")
         }
         val supported=linkedSetOf<Int>()
@@ -136,7 +137,7 @@ internal class TripEngine(
         }
         val protocol30=ask("ATDP")
         event("Протокол: "+protocol30)
-        var probe30=protocol30.contains("CAN 11/500",true)
+        var probe30=can33(ask("ATDPN"),protocol30)=="6"
         var next30=clock()+30000L
         event("PID: "+supported.sorted().joinToString(" "){ "%02X".format(it) })
         if(!initialDone && !stop()) {

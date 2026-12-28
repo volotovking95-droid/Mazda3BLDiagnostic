@@ -594,7 +594,7 @@ private fun DiagnosticScreen(
         var headerChanged = false
         try {
             pollMutex.withLock { check(connected) }
-            val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
+            val protocol = protocol33 { command(it) }
             if (protocol !in setOf("6", "8")) {
                 discoveryStatus = "Адресный опрос доступен только для 11-битного CAN; протокол $protocol"
                 return
@@ -889,7 +889,7 @@ private fun DiagnosticScreen(
                     }
                 }
                 // Prefer physical PCM requests only after a successful probe; restore functional addressing otherwise.
-                val protocol = command("ATDPN").trim().uppercase().removePrefix("A")
+                val protocol = protocol33 { command(it) }
                 if (protocol in setOf("6", "8") && command("ATSH7E0").contains("OK", true)) {
                     val pcmSupport = command("0100")
                     val pcmRpm = decodeHexResponse(command("010C"), "41", "0C")
@@ -1466,8 +1466,14 @@ private fun DiagnosticScreen(
                                             val response = command("ATI")
                                             samples.add(response to lastLatencyMs)
                                         }
+                                        val vehicleTimes=mutableListOf<Long>()
+                                        repeat(5) {
+                                            if (!connected || activeSocket !== socket) throw IOException("Соединение прервано")
+                                            val rpmReply=command("010C")
+                                            if(decodeHexResponse(rpmReply,"41","0C").size>=2) vehicleTimes.add(lastLatencyMs)
+                                        }
                                         if (connected && activeSocket === socket)
-                                            adapterCheck = adapterReport(id,protocol,supply,samples)
+                                            adapterCheck = adapterReport(id,protocol,supply,samples)+"\n"+link33(vehicleTimes,5)
                                     } catch (e: CancellationException) { throw e }
                                     catch (e: Exception) { adapterCheck = "Проверка прервана: ${e.message}" }
                                 }
