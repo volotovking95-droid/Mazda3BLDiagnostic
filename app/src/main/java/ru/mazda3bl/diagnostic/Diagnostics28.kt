@@ -50,6 +50,7 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
     Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
     Text("Поддержка и состояние опций на этой машине пока неизвестны.")
 
+    Locks29()
     Text("Дополнительные настройки • зависят от комплектации",style=MaterialTheme.typography.titleMedium)
     Text("Свет салона • задержка после закрытия дверей 7,5 / 15 / 30 / 60 с при поддержке BCM.")
     Text("Автосвет • чувствительность при наличии датчика и режима AUTO.")
@@ -89,7 +90,6 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
             }
         }
     }
-    Locks29()
     Text("Другие возможности",style=MaterialTheme.typography.titleMedium)
     options28.forEach{(title,items)->
         OutlinedButton(onClick={group=if(group==title)"" else title},modifier=Modifier.fillMaxWidth()){
