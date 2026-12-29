@@ -1318,6 +1318,7 @@ private fun DiagnosticScreen(
                 } }
             } else if(selectedTab==6){
                 item { Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    if(connected && !demoMode) Text(lockCheck40(moduleResults,ids34))
                     Options28(connected && !demoMode,demoMode || (connected && speed.toDoubleOrNull()!=0.0) || road.active,connecting || discovering || readingCodes,moduleResults,
                         {selectedTab=1},{scope.launch{scanStandardCanAddresses(true)}},{
                             pendingText="Mazda 3 BL • ответы блоков, не резервная копия конфигурации\n"+evidence28(moduleResults)+"\n"+

@@ -17,8 +17,9 @@ internal class Evidence36 {
     private var noClimate=0
     private val status=Regex("""\bU0164(?:-[0-9A-F]{2})?\s*\[([0-9A-F]{2})]""")
     private val valid=Regex("[0-9A-F]+")
+    val road=Road40()
     val pairs=Pair37()
-    fun reset(){target="";pairs.reset()}
+    fun reset(){target="";pairs.reset();road.reset()}
     fun module(name:String,result:String){
         if(name.substringBefore(" ")!="IC")return
         val code=status.find(result)?.groupValues?.get(1)
@@ -53,6 +54,7 @@ internal class Evidence36 {
         val raw=reply.uppercase().filterNot{it.isWhitespace()}.removePrefix(if(index==0)"7E804" else "7E805")
         if(raw.length!=prefix.length+n || !raw.startsWith(prefix) || !valid.matches(raw)){rejected++;return}
         if(time>=0)pairs.capture(index,time,raw.takeLast(n))
+        road.capture(index,time,raw.takeLast(n).toInt(16))
         count[index]++
         if(values[index].size<8)values[index].add(raw.takeLast(n))
     }
@@ -68,7 +70,8 @@ internal class Evidence36 {
         if(climate.isNotEmpty()){
             val mask=climate.toInt(16)
             add("IC • U0164 [$climate] • связь с климатом. "+(if(mask and 8!=0)"Код подтверждён. " else "")+
-                (if(mask and 1!=0)"При чтении отмечен сбой." else "Флаг текущего сбоя при чтении не выставлен.")+
+                (if(mask and 2!=0)"Сбой в этом рабочем цикле. " else "")+
+                (if(mask and 1!=0)"При чтении отмечен сбой." else "Флаг текущего сбоя при чтении не выставлен. Если бит 0 не поддерживается (маска CA), текущее состояние неизвестно.")+
                 " Это запись панели приборов. Прямой ответ климата проверяется отдельно. Сравните с повторным чтением после следующего запуска.")
         }
         if(noClimate>0)add("IC • чтений с нулевым числом ошибок $noClimate")

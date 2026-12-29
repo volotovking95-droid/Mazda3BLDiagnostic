@@ -277,6 +277,7 @@ internal class TripEngine(
             }
             quality.add(rpm,speed,now-start)
             fresh.forEach{(key,value)->evidence36.pairs.sample(now,key,value)}
+            evidence36.road.sample(now,fresh)?.let { event(it) }
             storage.sample(now,fresh)
             fresh["coolant"]?.let{peak25=maxOf(peak25 ?: it,it)}
             fresh["confirmedCount"]?.let{dtc25=maxOf(dtc25 ?: 0,it.toInt())}
@@ -359,6 +360,7 @@ internal class TripEngine(
         event(review.report())
         event(journey32.report())
         evidence36.report().takeIf{it.isNotBlank()}?.let{event(it)}
+        event(evidence36.road.report())
         event(quality.report())
         event(exchangeStats(java.io.File(storage.dir,"elm.tsv")))
         event("TFT • температуру масла не выводим без проверки назначения DID и масштаба.")
