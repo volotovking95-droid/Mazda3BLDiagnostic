@@ -170,7 +170,9 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.39.0'
+          expected=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging current/app-debug.apk | sed -n "s/^package: .*versionName='\\([^']*\\)'.*/\\1/p")
+          test -n "$expected"
+          adb shell dumpsys package "$pkg" | grep -F "versionName=$expected"
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"
