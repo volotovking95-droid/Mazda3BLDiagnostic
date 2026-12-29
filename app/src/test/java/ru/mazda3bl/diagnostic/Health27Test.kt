@@ -21,7 +21,7 @@ class Health27Test {
         val cold=Health27()
         for(i in 0..5)cold.feed(i*1000L,mapOf("speed" to 0.0,"rpm" to 0.0,"coolant" to -10.0,"ecuVoltage" to (if(i==0)12.0 else 0.0)),false)
         cold.feed(6000L,mapOf("speed" to 0.0,"rpm" to 900.0,"coolant" to -8.0),false)
-        assertTrue(cold.report().contains("ОЖ -10 °C • до пуска —"))
+        assertTrue(cold.report().contains("ОЖ -10 °C • последний замер при 0 об/мин —"))
         val h=Health27()
         for(i in 0..20){
             if(i%4==0)h.reset()
