@@ -123,7 +123,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52454325554
+          run-id: 52477034071
           name: Mazda3BLDiagnostic-debug-apk
           path: old
       - uses: actions/download-artifact@v4
@@ -170,7 +170,7 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.38.0'
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.39.0'
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"
@@ -268,6 +268,27 @@ jobs:
           adb pull /sdcard/guide.xml /tmp/guide.xml
           grep -q 'Режим 5' /tmp/guide.xml
           adb exec-out screencap -p > shots/guide.png
+          python - <<'PY'
+          import subprocess as sp, re, time, xml.etree.ElementTree as ET
+          def screen():
+              time.sleep(1)
+              sp.run(['adb','shell','uiautomator','dump','/sdcard/lock.xml'],check=True)
+              return {n.get('text'):n.get('bounds') for n in ET.fromstring(sp.check_output(['adb','exec-out','cat','/sdcard/lock.xml'])).iter('node')}
+          def choose(label):
+              items=screen()
+              assert label in items, list(items)[:35]
+              x,y,X,Y=map(int,re.findall(r'\d+',items[label]))
+              sp.run(['adb','shell','input','tap',str((x+X)//2),str((y+Y)//2)],check=True)
+          choose('Начать настройку')
+          choose('Показать шаги')
+          assert 'UNLOCK × 5' in screen()
+          choose('Проверить сигналы')
+          choose('4')
+          assert 'Сохранить отметку' not in screen()
+          choose('5')
+          choose('Сохранить отметку')
+          assert any('режим 5 •' in k for k in screen())
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: api35-shots

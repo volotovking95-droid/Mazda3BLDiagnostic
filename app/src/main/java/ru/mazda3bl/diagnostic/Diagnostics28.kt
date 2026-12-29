@@ -44,14 +44,14 @@ internal fun Symptoms28(name:String,choose:(String)->Unit){
 }
 
 @Composable
-internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,connect:()->Unit,
+internal fun Options28(online:Boolean,blocked:Boolean,busy:Boolean,results:Map<String,String>,connect:()->Unit,
     scan:()->Unit,export:()->Unit,canExport:Boolean, ids:Map<String,String>, notes:MutableMap<String,String>,adapter:String, identify:()->Unit, combined:()->Unit,retry:()->Unit){
     var group by remember{mutableStateOf("")}
     Text("Скрытые функции",style=MaterialTheme.typography.titleLarge)
-    Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
-    Text("Поддержка и состояние опций на этой машине пока неизвестны.")
+    Text("Автозапирание через кнопку двери • ELM327 не требуется",color=MaterialTheme.colorScheme.primary)
+    Text("Запись в BCM через адаптер недоступна.")
 
-    Locks29()
+    Locks29(blocked || busy)
     Text("Дополнительные настройки • зависят от комплектации",style=MaterialTheme.typography.titleMedium)
     Text("Свет салона • задержка после закрытия дверей 7,5 / 15 / 30 / 60 с при поддержке BCM.")
     Text("Автосвет • чувствительность при наличии датчика и режима AUTO.")
@@ -102,5 +102,5 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
         }
         if(group==title)items.forEach{Text("• $it")}
     }
-    Text("Для активации нужны подтверждённая схема параметров конкретного блока, совместимый адаптер и проверенная резервная копия. Сохранённые ответы блоков для восстановления не подходят.",style=MaterialTheme.typography.bodySmall)
+    Text("Для записи через адаптер нужны подтверждённая схема параметров конкретного блока, совместимый адаптер и проверенная резервная копия. Сохранённые ответы блоков для восстановления не подходят.",style=MaterialTheme.typography.bodySmall)
 }
