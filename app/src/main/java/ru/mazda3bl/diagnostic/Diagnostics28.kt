@@ -70,7 +70,7 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
                 OutlinedButton(enabled=!busy,onClick=identify,modifier=Modifier.fillMaxWidth()){Text("Прочитать номера блоков и версии ПО")}
                 Text("Только на стоянке. Адреса предварительные. Блок может не поддерживать F187 или F189. NRC означает отрицательный ответ.",style=MaterialTheme.typography.bodySmall)
                 if(busy)Text("Идёт проверка…")
-                if(results.any{!it.value.startsWith("DTC:")})OutlinedButton(enabled=!busy,onClick=retry){Text("Повторить только неполные ответы")}
+                if((results.isNotEmpty() || ids.isNotEmpty()) && pending38(results,ids).isNotEmpty())OutlinedButton(enabled=!busy,onClick=retry){Text("Повторить только неполные ответы")}
                 if(ids.isNotEmpty())Text(matrix37(ids,notes))
                 ids.forEach{(key,value)->Text("$key\\n$value".replace("\\n","\n"))}
                 Text(adapter.ifBlank{"Для проверки связи открой «Связь и данные» → «Проверить ELM327»."})

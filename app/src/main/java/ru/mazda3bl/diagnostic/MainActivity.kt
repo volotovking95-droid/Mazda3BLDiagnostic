@@ -284,6 +284,9 @@ private fun DiagnosticScreen(
     var before37 by remember { mutableStateOf(settings.getStringSet("before37",emptySet()).orEmpty().mapNotNull{row->
         row.substringAfterLast('=').toIntOrNull()?.let{row.substringBeforeLast('=') to it}
     }.toMap()) }
+    var beforeDate38 by remember { mutableStateOf(settings.getString("beforeDate38",null) ?: "дата неизвестна") }
+    var beforeAdapter38 by remember { mutableStateOf(settings.getString("beforeAdapter38",null)) }
+    var checkDate38 by remember { mutableStateOf("") }
     var checked37 by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     val notes34 = remember(socket) { androidx.compose.runtime.mutableStateMapOf<String,String>() }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
@@ -342,11 +345,13 @@ private fun DiagnosticScreen(
         requestCount++
         val response = try { withContext(Dispatchers.IO) {
             val s = socket ?: throw IOException("Нет Bluetooth-соединения")
-            val out = s.outputStream
-            val input = s.inputStream
-            out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
-            out.flush()
-            readElmFrame(input,if(cmd=="ATZ" || cmd=="0100") 8000L else 2500L){android.os.SystemClock.elapsedRealtime()}
+            guardExchange38(10000L, { s.close() }) {
+                val out = s.outputStream
+                val input = s.inputStream
+                out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
+                out.flush()
+                readElmFrame(input,if(cmd=="ATZ" || cmd=="0100") 8000L else 2500L){android.os.SystemClock.elapsedRealtime()}
+            }
         }
         } catch (e: CancellationException) {
             requestCount--
@@ -595,9 +600,12 @@ private fun DiagnosticScreen(
         if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         addressedResponses = emptyList()
-        val pending37=moduleResults.filterValues{!it.startsWith("DTC:")}.keys
+        val pending37=pending38(moduleResults,ids34)
         if (identify && !retryOnly) ids34=emptyMap()
-        if (extended && !retryOnly) moduleResults = emptyMap()
+        if (extended) {
+            checked37=emptyMap()
+            if(!retryOnly) moduleResults=emptyMap()
+        }
         val original34=socket ?: run { discovering=false; return }
 
         var headerChanged = false
@@ -732,9 +740,12 @@ private fun DiagnosticScreen(
     suspend fun runVehicleCheck() = codeOperation {
         val evidence36=Evidence36()
         val session = socket
+        checked37=emptyMap()
+        var completed38=false
         val started = android.os.SystemClock.elapsedRealtime()
         val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • ${BuildConfig.VERSION_NAME}",
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",java.util.Locale.US).format(java.util.Date()))
+        checkDate38=log[1]
         log.add("Симптом • $symptom28")
         log.add(symptoms28[symptom28].orEmpty())
         fun stage(name: String) {
@@ -803,6 +814,7 @@ private fun DiagnosticScreen(
                 try { session?.close() } catch (_:Exception) {}
                 socket = null
             })
+            completed38=connected && session===socket && moduleResults.keys.containsAll(moduleTargets.keys)
             log.add("Получено счётчиков DTC: ${moduleResults.values.count { it.startsWith("DTC:") }} из ${moduleTargets.size}")
             log.add("Проверка завершена. Пустой ответ OBD может означать неподдерживаемый сервис.")
         } catch (e: CancellationException) { throw e }
@@ -812,9 +824,17 @@ private fun DiagnosticScreen(
         } finally {
             log.add("Время: ${(android.os.SystemClock.elapsedRealtime()-started)/1000} с")
             evidence36.report().takeIf{it.isNotBlank()}?.let{log.add(it)}
-            checked37=moduleResults.toMap()
-            log.add(2,priorities37(checked37))
-            if(before37.isNotEmpty())log.add(3,compare37(before37,checked37))
+            val snapshot38=moduleResults.toMap()
+            checked37=if(completed38 && connected && session===socket) snapshot38 else emptyMap()
+            log.add(2,priorities37(snapshot38))
+            if(before37.isNotEmpty()){
+                val compatible=matches38(beforeAdapter38,profile25)
+                log.add(3,when {
+                    checked37.isEmpty()->"Сравнение пропущено • проверка не завершена"
+                    !compatible->"Сравнение пропущено • другой адаптер или старая запись без привязки"
+                    else->"Замер до ремонта • $beforeDate38 • сверяйте на том же автомобиле\n"+compare37(before37,checked37)
+                })
+            }
             log.add(report34(ids34,notes34,adapterCheck))
             log.add(matrix37(ids34,notes34))
             checkReport = log.joinToString("\n")
@@ -845,6 +865,8 @@ private fun DiagnosticScreen(
             check(file.readText()==snapshot)
         }
         if (!parked()) return "Сброс отменён. Условия изменились."
+        checked37=emptyMap()
+        moduleResults=emptyMap()
         val response = command("04")
         val positive = response.lineSequence().any { line ->
             Regex("(?:^|[^0-9A-F])44(?:$|[^0-9A-F])", RegexOption.IGNORE_CASE).containsMatchIn(line)
@@ -865,6 +887,7 @@ private fun DiagnosticScreen(
         val device = selected ?: run { log = "Сначала выбери адаптер."; return }
         if (connecting || connected) return
         confirmedIdle = false
+        checked37=emptyMap()
         timing25.clear();exchangeLog=emptyList();profile25=device.address
         monitors24="";readiness=""
         ids34=emptyMap()
@@ -982,6 +1005,7 @@ private fun DiagnosticScreen(
     }
 
     fun disconnect() {
+        checked37=emptyMap()
         reconnectEnabled = false
         moduleResults = emptyMap()
         retries = 0
@@ -1411,15 +1435,17 @@ private fun DiagnosticScreen(
                             Text("Журнал содержит до 1500 последних команд и ответов с момента запуска или сброса статистики.",style=MaterialTheme.typography.bodySmall)
                             if(savedNotice.isNotEmpty()) Text(savedNotice)
                             if(checkProgress.isEmpty() && checkReport.isNotEmpty()) {
-                                if(counts37(checked37).isNotEmpty()){
+                                if(connected && !demoMode && !profile25.isNullOrBlank() && counts37(checked37).isNotEmpty()){
                                     TextButton(enabled=!readingCodes && !discovering,onClick={
                                         before37=counts37(checked37)
-                                        settings.edit().putStringSet("before37",before37.map{"${it.key}=${it.value}"}.toSet()).apply()
+                                        beforeDate38=checkDate38
+                                        beforeAdapter38=profile25
+                                        settings.edit().putString("beforeDate38",beforeDate38).putString("beforeAdapter38",beforeAdapter38).putStringSet("before37",before37.map{"${it.key}=${it.value}"}.toSet()).apply()
                                     }){Text("Сохранить как «до ремонта»")}
                                 }
                                 if(before37.isNotEmpty()){
-                                    Text("Сохранено блоков • ${before37.size}. Для сравнения повторите проверку на той же машине.")
-                                    TextButton(onClick={before37=emptyMap();settings.edit().remove("before37").apply()}){Text("Убрать сравнение")}
+                                    Text("До ремонта • $beforeDate38. Сохранено блоков • ${before37.size}. Для сравнения повторите проверку на той же машине.")
+                                    TextButton(onClick={before37=emptyMap();settings.edit().remove("before37").remove("beforeDate38").remove("beforeAdapter38").apply()}){Text("Убрать сравнение")}
                                 }
                                 Text("Последний отчёт",style=MaterialTheme.typography.titleMedium)
                                 androidx.compose.foundation.text.selection.SelectionContainer {

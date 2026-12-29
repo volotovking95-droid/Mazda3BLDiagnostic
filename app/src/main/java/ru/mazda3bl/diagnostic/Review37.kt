@@ -13,18 +13,28 @@ internal class Pair37 {
     private val stale=IntArray(2)
     private val first=arrayOf("","")
     private val last=arrayOf("","")
-    fun reset(){at=-1;heat=-1;speed=null;rpm=null;temp=null}
+    private val source=longArrayOf(-1,-1)
+    private val cycleSource=longArrayOf(-1,-1)
+    private var traced=false
+    fun observed(cmd:String,t:Long,reply:String){
+        traced=true
+        val i=if(cmd=="010C")0 else 1
+        val pid=cmd.takeLast(2)
+        source[i]=if(decodeHexResponse(reply,"41",pid).size==2-i)t else -1
+    }
+    fun reset(){at=-1;heat=-1;speed=null;rpm=null;temp=null;source.fill(-1);cycleSource.fill(-1)}
     fun sample(t:Long,k:String,v:Double){
         if(t<0 || !v.isFinite())return
         if(k=="coolant"){temp=v.takeIf{it in -40.0..215.0};heat=t}
         if(k!="speed" && k!="rpm")return
-        if(t!=at){speed=null;rpm=null;at=t}
+        if(t!=at){speed=null;rpm=null;at=t;source.copyInto(cycleSource)}
         if(k=="rpm")rpm=v.takeIf{it in 0.0..16383.75} else speed=v.takeIf{it in 0.0..255.0}
     }
     fun capture(i:Int,t:Long,hex:String){
         val s=speed
         val r=rpm
-        if(s==null || r==null || t-at !in 0L..2000L){stale[i]++;return}
+        val expired=traced && cycleSource.any{it<0 || it>at || t-it !in 0L..2000L}
+        if(expired || s==null || r==null || t-at !in 0L..2000L){stale[i]++;return}
         seen[i]++
         if(s>0)moving[i]++
         val c=temp?.takeIf{t-heat in 0L..5000L}?.toInt()
@@ -46,7 +56,7 @@ internal fun replay37(dir:File,e:Evidence36){
     File(dir,"samples.csv").bufferedReader().use{csv->
         var line=csv.readLine()
         File(dir,"elm.tsv").forEachLine { row->
-            if(!row.contains("\tAT") && !row.contains("\t19") && !row.contains("\t22") && !row.endsWith("IO_ERROR"))return@forEachLine
+            if(!row.contains("\t010C\t") && !row.contains("\t010D\t") && !row.contains("\tAT") && !row.contains("\t19") && !row.contains("\t22") && !row.endsWith("IO_ERROR"))return@forEachLine
             val p=row.split('\t',limit=5)
             if(p.size!=5)return@forEachLine
             val t=p[1].toLongOrNull() ?: return@forEachLine
@@ -54,7 +64,7 @@ internal fun replay37(dir:File,e:Evidence36){
                 val record=line ?: break
                 val fields=record.split(',',limit=4)
                 val time=fields.getOrNull(1)?.toLongOrNull()
-                if(time!=null && time>t)break
+                if(time!=null && (time>t || (time==t && (p[2]=="010C" || p[2]=="010D"))))break
                 if(time!=null && fields.size==4)fields[3].toDoubleOrNull()?.let{e.pairs.sample(time,fields[2],it)}
                 line=csv.readLine()
             }
@@ -82,7 +92,7 @@ internal fun priorities37(results:Map<String,String>):String {
         }
     }
     return buildList<String>{
-        if(now.isNotEmpty())add("Сбой при чтении • "+now.joinToString())
+        if(now.isNotEmpty())add("Активные неисправности по статусу ЭБУ • "+now.joinToString())
         if(history.isNotEmpty())add("Подтверждённые без флага текущего сбоя • "+history.joinToString())
         if(uncertain.isNotEmpty())add("Другие статусы • "+uncertain.joinToString())
         if(missing.isNotEmpty())add("Число DTC неизвестно • "+missing.joinToString())

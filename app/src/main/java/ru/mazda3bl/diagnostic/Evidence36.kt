@@ -27,6 +27,10 @@ internal class Evidence36 {
     }
     fun add(cmd:String,ms:Long,reply:String,time:Long=-1){
         if(cmd=="ATZ" || cmd=="ATD" || reply=="IO_ERROR"){reset();return}
+        if(cmd=="010C" || cmd=="010D"){
+            pairs.observed(cmd,time,reply)
+            return
+        }
         if(cmd.startsWith("ATSH")){
             target=if(reply.trim().equals("OK",true))cmd.drop(4) else ""
             return
@@ -38,8 +42,8 @@ internal class Evidence36 {
             if(ms>1000)slow++
             when{
                 raw=="NODATA"->empty++
-                raw.startsWith("7E9065901") && raw.length>=17 && valid.matches(raw)->positive++
-                raw.startsWith("7E9037F19") && raw.length>=11 && valid.matches(raw)->negative++
+                moduleCount(reply.replace('|','\n'),0x7E1).startsWith("DTC:")->positive++
+                moduleCount(reply.replace('|','\n'),0x7E1).startsWith("Ответ NRC")->negative++
             }
         }
         if(target!="7E0" || (cmd!="221E12" && cmd!="221E1C"))return

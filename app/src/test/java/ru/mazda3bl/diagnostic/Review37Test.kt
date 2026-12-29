@@ -24,7 +24,7 @@ class Review37Test {
     assertTrue(result.contains("2 → нет данных"))
     assertTrue(result.contains("1 → 0"))
     val summary=priorities37(mapOf("IC" to "DTC: 2\nU0164-00 [08]\nU0100-00 [09]"))
-    assertTrue(summary.contains("Сбой при чтении • IC U0100"))
+    assertTrue(summary.contains("Активные неисправности по статусу ЭБУ • IC U0100"))
     assertTrue(summary.contains("текущего сбоя • IC U0164"))
  }
  @Test fun replay(){

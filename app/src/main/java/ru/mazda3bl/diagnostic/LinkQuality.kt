@@ -1,8 +1,8 @@
 package ru.mazda3bl.diagnostic
 
+import kotlinx.coroutines.*
 import java.io.IOException
 import java.io.InputStream
-import kotlinx.coroutines.delay
 
 internal suspend fun readElmFrame(input:InputStream,timeout:Long,clock:()->Long):String {
     val started=clock()
@@ -47,3 +47,22 @@ internal class CycleQuality {
     fun report()=if(total==0L) "Нет циклов опроса" else
         "Обороты и скорость: $paired/$total (${100*paired/total}%) • только обороты: $rpmOnly • только скорость: $speedOnly • без обоих: ${total-paired-rpmOnly-speedOnly}\nЦикл, среднее / максимум: ${sum/total} / $slowest мс • пропусков скорости подряд: $worst (максимум)"
 }
+
+// A Bluetooth write can block before the prompt reader starts its own timeout.
+// Close only the socket captured by this command, never a later connection.
+internal suspend fun guardExchange38(limit:Long,close:()->Unit,exchange:suspend ()->String):String =
+    coroutineScope {
+        val pending=java.util.concurrent.atomic.AtomicBoolean(true)
+        val watchdog=launch(Dispatchers.IO,start=CoroutineStart.UNDISPATCHED){
+            delay(limit)
+            if(pending.compareAndSet(true,false)) runCatching { close() }
+        }
+        try {
+            val value=exchange()
+            if(!pending.compareAndSet(true,false)) throw IOException("ELM327: превышено время обмена")
+            value
+        } finally {
+            pending.set(false)
+            watchdog.cancel()
+        }
+    }

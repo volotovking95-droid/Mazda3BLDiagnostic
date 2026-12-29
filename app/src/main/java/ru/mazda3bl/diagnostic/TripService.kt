@@ -101,9 +101,9 @@ class TripService : Service() {
                     if(stop()) break
                     closeConnection()
                     attempts=if(recorder.lastGood>previousGood) 1 else attempts+1
-                    val waitSec=3 shl (attempts-1).coerceAtMost(2)
+                    val waitSec=reconnectDelay38(attempts)
                     recorder.status("Связь потеряна • повтор через $waitSec с")
-                    repeat(waitSec) { if(!stop()) delay(1000L) }
+                    repeat(waitSec*5) { if(!stop()) delay(200L) }
                 } finally { closeConnection() }
             }
         } catch(e:CancellationException) { reason="Запись прервана системой"; throw e }
@@ -124,11 +124,13 @@ class TripService : Service() {
     }
 
     private suspend fun exchange(channel:BluetoothSocket, cmd:String):String {
-        val input=channel.inputStream
-        val output=channel.outputStream
-        output.write((cmd+"\r").toByteArray(Charsets.US_ASCII))
-        output.flush()
-        return readElmFrame(input,if(cmd=="ATZ" || cmd=="0100") 9000L else 3000L){SystemClock.elapsedRealtime()}
+        return guardExchange38(11000L, { channel.close() }) {
+            val input=channel.inputStream
+            val output=channel.outputStream
+            output.write((cmd+"\r").toByteArray(Charsets.US_ASCII))
+            output.flush()
+            readElmFrame(input,if(cmd=="ATZ" || cmd=="0100") 9000L else 3000L){SystemClock.elapsedRealtime()}
+        }
     }
 
     private fun closeConnection() {

@@ -57,8 +57,9 @@ internal class TripEngine(
             throw e
         }
         if(reply.isBlank() || reply.contains("NO DATA",true)) empty++
-        evidence36.add(cmd,clock()-start,reply,clock())
-        storage.command(clock(),cmd,clock()-start,reply)
+        val end=clock()
+        evidence36.add(cmd,end-start,reply,end)
+        storage.command(end,cmd,end-start,reply)
         return reply
     }
 
@@ -199,8 +200,9 @@ internal class TripEngine(
                 else requests
             }
             val requests24=cycle
-            val requests25=if(!fastStart && !slowLink && index%6==0 && 0x49 in supported && "49" !in requests24 && "49" !in requests24)requests24+"49" else requests24
+            val requests25=if(!fastStart && !slowLink && index%6==0 && 0x49 in supported && "49" !in requests24)requests24+"49" else requests24
             for(pid in requests25) {
+                if(stop()) return
                 if ((pid=="A4" && clock()<retryA4) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
                 val decoded=if(pid=="49" && b.isNotEmpty())mapOf("acceleratorD" to b.first()*100.0/255.0) else if(pid=="11" && b.isNotEmpty()) mapOf("throttle" to b.first()*100.0/255.0) else tripDecode(pid,b)
