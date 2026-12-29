@@ -281,6 +281,10 @@ private fun DiagnosticScreen(
     var showRange by remember { mutableStateOf(settings.getBoolean("showRange",true)) }
     var showAtf by remember { mutableStateOf(settings.getBoolean("showAtf",true)) }
     var ids34 by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+    var before37 by remember { mutableStateOf(settings.getStringSet("before37",emptySet()).orEmpty().mapNotNull{row->
+        row.substringAfterLast('=').toIntOrNull()?.let{row.substringBeforeLast('=') to it}
+    }.toMap()) }
+    var checked37 by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     val notes34 = remember(socket) { androidx.compose.runtime.mutableStateMapOf<String,String>() }
     var moduleResults by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var rateTime by remember { mutableLongStateOf(-10000L) }
@@ -587,12 +591,13 @@ private fun DiagnosticScreen(
         }
     }
 
-    suspend fun scanStandardCanAddresses(extended: Boolean = false, identify:Boolean=false) {
+    suspend fun scanStandardCanAddresses(extended: Boolean = false, identify:Boolean=false,retryOnly:Boolean=false) {
         if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         addressedResponses = emptyList()
-        if (identify) ids34=emptyMap()
-        if (extended) moduleResults = emptyMap()
+        val pending37=moduleResults.filterValues{!it.startsWith("DTC:")}.keys
+        if (identify && !retryOnly) ids34=emptyMap()
+        if (extended && !retryOnly) moduleResults = emptyMap()
         val original34=socket ?: run { discovering=false; return }
 
         var headerChanged = false
@@ -615,6 +620,7 @@ private fun DiagnosticScreen(
                     return command(cmd)
                 }
                 for((name,id) in moduleTargets){
+                    if(retryOnly && name !in pending37)continue
                     val address=id.toString(16).uppercase()
                     discoveryStatus="Идентификация • $name ($address)"
                     check(read34("ATSH$address").trim().equals("OK",true))
@@ -806,6 +812,11 @@ private fun DiagnosticScreen(
         } finally {
             log.add("Время: ${(android.os.SystemClock.elapsedRealtime()-started)/1000} с")
             evidence36.report().takeIf{it.isNotBlank()}?.let{log.add(it)}
+            checked37=moduleResults.toMap()
+            log.add(2,priorities37(checked37))
+            if(before37.isNotEmpty())log.add(3,compare37(before37,checked37))
+            log.add(report34(ids34,notes34,adapterCheck))
+            log.add(matrix37(ids34,notes34))
             checkReport = log.joinToString("\n")
             checkProgress = ""
         }
@@ -1286,11 +1297,12 @@ private fun DiagnosticScreen(
                     Options28(connected && !demoMode,connecting || discovering || readingCodes,moduleResults,
                         {selectedTab=1},{scope.launch{scanStandardCanAddresses(true)}},{
                             pendingText="Mazda 3 BL • ответы блоков, не резервная копия конфигурации\n"+evidence28(moduleResults)+"\n"+
-                                moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}+"\n"+report34(ids34,notes34,adapterCheck)
+                                moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}+"\n"+report34(ids34,notes34,adapterCheck)+"\n"+matrix37(ids34,notes34)+"\n"+priorities37(moduleResults)
                             textSaver.launch("Mazda-modules-${System.currentTimeMillis()}.txt")
                         },pendingText==null, ids34,notes34,adapterCheck,
                         {scope.launch{scanStandardCanAddresses(identify=true)}},
-                        {scope.launch{scanStandardCanAddresses(extended=true,identify=true)}})
+                        {scope.launch{scanStandardCanAddresses(extended=true,identify=true)}},
+                        {scope.launch{scanStandardCanAddresses(extended=true,identify=true,retryOnly=true)}})
                     advice30(moduleResults.values.joinToString("\n")).takeIf{it.isNotBlank()}?.let{Text(it)}
                     if(connected)Text(discoveryStatus)
                     if(savedNotice.isNotBlank())Text(savedNotice)
@@ -1399,6 +1411,16 @@ private fun DiagnosticScreen(
                             Text("Журнал содержит до 1500 последних команд и ответов с момента запуска или сброса статистики.",style=MaterialTheme.typography.bodySmall)
                             if(savedNotice.isNotEmpty()) Text(savedNotice)
                             if(checkProgress.isEmpty() && checkReport.isNotEmpty()) {
+                                if(counts37(checked37).isNotEmpty()){
+                                    TextButton(enabled=!readingCodes && !discovering,onClick={
+                                        before37=counts37(checked37)
+                                        settings.edit().putStringSet("before37",before37.map{"${it.key}=${it.value}"}.toSet()).apply()
+                                    }){Text("Сохранить как «до ремонта»")}
+                                }
+                                if(before37.isNotEmpty()){
+                                    Text("Сохранено блоков • ${before37.size}. Для сравнения повторите проверку на той же машине.")
+                                    TextButton(onClick={before37=emptyMap();settings.edit().remove("before37").apply()}){Text("Убрать сравнение")}
+                                }
                                 Text("Последний отчёт",style=MaterialTheme.typography.titleMedium)
                                 androidx.compose.foundation.text.selection.SelectionContainer {
                                     Text(checkReport,style=MaterialTheme.typography.bodySmall)

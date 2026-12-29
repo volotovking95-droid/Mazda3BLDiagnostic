@@ -17,14 +17,15 @@ internal class Evidence36 {
     private var noClimate=0
     private val status=Regex("""\bU0164(?:-[0-9A-F]{2})?\s*\[([0-9A-F]{2})]""")
     private val valid=Regex("[0-9A-F]+")
-    fun reset(){target=""}
+    val pairs=Pair37()
+    fun reset(){target="";pairs.reset()}
     fun module(name:String,result:String){
         if(name.substringBefore(" ")!="IC")return
         val code=status.find(result)?.groupValues?.get(1)
         if(code!=null)climate=code
         else if(result.startsWith("DTC: 0") && !result.contains("U0164"))noClimate++
     }
-    fun add(cmd:String,ms:Long,reply:String){
+    fun add(cmd:String,ms:Long,reply:String,time:Long=-1){
         if(cmd=="ATZ" || cmd=="ATD" || reply=="IO_ERROR"){reset();return}
         if(cmd.startsWith("ATSH")){
             target=if(reply.trim().equals("OK",true))cmd.drop(4) else ""
@@ -47,6 +48,7 @@ internal class Evidence36 {
         val prefix="62"+cmd.drop(2)
         val raw=reply.uppercase().filterNot{it.isWhitespace()}.removePrefix(if(index==0)"7E804" else "7E805")
         if(raw.length!=prefix.length+n || !raw.startsWith(prefix) || !valid.matches(raw)){rejected++;return}
+        if(time>=0)pairs.capture(index,time,raw.takeLast(n))
         count[index]++
         if(values[index].size<8)values[index].add(raw.takeLast(n))
     }
@@ -57,6 +59,7 @@ internal class Evidence36 {
         }
         for(i in 0..1)if(count[i]>0)add("PCM • ${if(i==0)"1E12" else "1E1C"} • ответов ${count[i]}, примеры HEX ${values[i].joinToString()}")
         if(count.sum()>0)add("Назначение полей PCM не подтверждено. Передача и температура ATF по ним не определяются.")
+        pairs.report().takeIf{it.isNotBlank()}?.let{add(it)}
         if(rejected>0)add("Исключено неподтверждённых ответов PCM • $rejected")
         if(climate.isNotEmpty()){
             val mask=climate.toInt(16)
@@ -70,11 +73,7 @@ internal class Evidence36 {
 
 internal fun archive36(dir:File):String {
     val e=Evidence36()
-    File(dir,"elm.tsv").forEachLine { row->
-        if(!row.contains("\tAT") && !row.contains("\t19") && !row.contains("\t22") && !row.endsWith("IO_ERROR"))return@forEachLine
-        val p=row.split('\t',limit=5)
-        if(p.size==5)e.add(p[2],p[3].toLongOrNull() ?: return@forEachLine,p[4])
-    }
+    replay37(dir,e)
     var ic=false
     File(dir,"report.txt").forEachLine { line->
         if(line.startsWith("[+"))ic=line.contains(" мс] IC • DTC:")

@@ -45,7 +45,7 @@ internal fun Symptoms28(name:String,choose:(String)->Unit){
 
 @Composable
 internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,connect:()->Unit,
-    scan:()->Unit,export:()->Unit,canExport:Boolean, ids:Map<String,String>, notes:MutableMap<String,String>,adapter:String, identify:()->Unit, combined:()->Unit){
+    scan:()->Unit,export:()->Unit,canExport:Boolean, ids:Map<String,String>, notes:MutableMap<String,String>,adapter:String, identify:()->Unit, combined:()->Unit,retry:()->Unit){
     var group by remember{mutableStateOf("")}
     Text("Скрытые функции",style=MaterialTheme.typography.titleLarge)
     Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
@@ -70,10 +70,13 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
                 OutlinedButton(enabled=!busy,onClick=identify,modifier=Modifier.fillMaxWidth()){Text("Прочитать номера блоков и версии ПО")}
                 Text("Только на стоянке. Адреса предварительные. Блок может не поддерживать F187 или F189. NRC означает отрицательный ответ.",style=MaterialTheme.typography.bodySmall)
                 if(busy)Text("Идёт проверка…")
+                if(results.any{!it.value.startsWith("DTC:")})OutlinedButton(enabled=!busy,onClick=retry){Text("Повторить только неполные ответы")}
+                if(ids.isNotEmpty())Text(matrix37(ids,notes))
                 ids.forEach{(key,value)->Text("$key\\n$value".replace("\\n","\n"))}
                 Text(adapter.ifBlank{"Для проверки связи открой «Связь и данные» → «Проверить ELM327»."})
             }
             if(online && (results.isNotEmpty() || ids.isNotEmpty() || notes.isNotEmpty() || adapter.isNotBlank())){
+                if(results.isNotEmpty())Text(priorities37(results))
                 results.forEach{(key,value)->Text("$key • $value",style=MaterialTheme.typography.bodySmall)}
                 OutlinedButton(enabled=canExport && !busy,onClick=export){Text("Сохранить отчёт для подбора настроек")}
             }

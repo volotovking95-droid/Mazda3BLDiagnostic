@@ -51,12 +51,13 @@ internal class TripEngine(
         total++
         val reply=try { exchange(cmd) }
         catch(e:IOException) {
+            evidence36.reset()
             failures++
             storage.command(clock(),cmd,clock()-start,"IO_ERROR")
             throw e
         }
         if(reply.isBlank() || reply.contains("NO DATA",true)) empty++
-        evidence36.add(cmd,clock()-start,reply)
+        evidence36.add(cmd,clock()-start,reply,clock())
         storage.command(clock(),cmd,clock()-start,reply)
         return reply
     }
@@ -273,6 +274,7 @@ internal class TripEngine(
                 if (settled>=3 || (speed ?: 0.0)>0) fastStart=false
             }
             quality.add(rpm,speed,now-start)
+            fresh.forEach{(key,value)->evidence36.pairs.sample(now,key,value)}
             storage.sample(now,fresh)
             fresh["coolant"]?.let{peak25=maxOf(peak25 ?: it,it)}
             fresh["confirmedCount"]?.let{dtc25=maxOf(dtc25 ?: 0,it.toInt())}
