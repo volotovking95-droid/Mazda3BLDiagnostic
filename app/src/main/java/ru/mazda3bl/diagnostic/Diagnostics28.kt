@@ -12,6 +12,7 @@ internal val symptoms28=linkedMapOf(
     "Плавают обороты" to "Запишите прогретый холостой ход. Сопоставьте обороты, нагрузку, MAF и коррекции STFT / LTFT в замкнутом контуре.",
     "Горит Check Engine" to "Сопоставьте сохранённые и ожидающие коды с температурой, оборотами и нагрузкой из стоп-кадра.",
     "Пропадает тяга" to "Сравните дроссель, нагрузку, расход воздуха и коррекции в записи события и после устранения причины.",
+    "Климат и U0164" to "Сохраните код и статус из IC. Отметьте, работают ли панель климата и обдув. Сравните с повторной проверкой после нового запуска.",
     "Толчки АКПП" to "Проверьте ответы блока коробки и сохранённые коды. Сопоставьте A4, скорость и обороты в записи. Расчётная передача не подтверждает положение селектора.",
     "Электрика и связь" to "Сравните напряжение ЭБУ и адаптера. Проверьте неполные циклы и повторите опрос блоков. Отсутствие ответа не доказывает отказ."
 )
@@ -44,7 +45,7 @@ internal fun Symptoms28(name:String,choose:(String)->Unit){
 
 @Composable
 internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,connect:()->Unit,
-    scan:()->Unit,export:()->Unit,canExport:Boolean, ids:Map<String,String>, notes:MutableMap<String,String>,adapter:String, identify:()->Unit){
+    scan:()->Unit,export:()->Unit,canExport:Boolean, ids:Map<String,String>, notes:MutableMap<String,String>,adapter:String, identify:()->Unit, combined:()->Unit){
     var group by remember{mutableStateOf("")}
     Text("Скрытые функции",style=MaterialTheme.typography.titleLarge)
     Text("Только диагностика • запись заблокирована",color=MaterialTheme.colorScheme.primary)
@@ -65,6 +66,7 @@ internal fun Options28(online:Boolean,busy:Boolean,results:Map<String,String>,co
                 Text(if(busy)"Подождите…" else if(online)"Опросить блоки" else "К подключению ELM327")
             }
             if(online){
+                OutlinedButton(enabled=!busy,onClick=combined,modifier=Modifier.fillMaxWidth()){Text("Проверить ошибки и идентифицировать блоки")}
                 OutlinedButton(enabled=!busy,onClick=identify,modifier=Modifier.fillMaxWidth()){Text("Прочитать номера блоков и версии ПО")}
                 Text("Только на стоянке. Адреса предварительные. Блок может не поддерживать F187 или F189. NRC означает отрицательный ответ.",style=MaterialTheme.typography.bodySmall)
                 if(busy)Text("Идёт проверка…")

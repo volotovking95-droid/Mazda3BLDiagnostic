@@ -123,7 +123,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52283336689
+          run-id: 52419678390
           name: Mazda3BLDiagnostic-debug-apk
           path: old
       - uses: actions/download-artifact@v4
@@ -170,7 +170,7 @@ jobs:
           adb shell run-as "$pkg" touch upgrade_marker
           adb install -r current/app-debug.apk
           adb shell run-as "$pkg" ls upgrade_marker
-          adb shell dumpsys package "$pkg" | grep 'versionName=0.35.0'
+          adb shell dumpsys package "$pkg" | grep 'versionName=0.36.0'
           adb shell am start -W "$pkg/.MainActivity"
           sleep 6
           adb shell am force-stop "$pkg"

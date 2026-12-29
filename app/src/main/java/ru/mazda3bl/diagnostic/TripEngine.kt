@@ -14,6 +14,7 @@ internal class TripEngine(
     val journey32=Journey32()
     private val quality=CycleQuality()
     private val review = TripReview()
+    private val evidence36=Evidence36()
     private val incidents=Incident25(java.io.File(storage.dir.parentFile,"events-"+storage.dir.name+".csv")){event(it)}
     private var ranges25=""
     private var uiAt27=-100L
@@ -55,6 +56,7 @@ internal class TripEngine(
             throw e
         }
         if(reply.isBlank() || reply.contains("NO DATA",true)) empty++
+        evidence36.add(cmd,clock()-start,reply)
         storage.command(clock(),cmd,clock()-start,reply)
         return reply
     }
@@ -89,6 +91,7 @@ internal class TripEngine(
             var rcm35=false
             var retry31Needed=false
             scanModules(ask,{name,result -> event("$name • $result")
+                evidence36.module(name,result)
                 journey32.module(name,result).takeIf{it.isNotBlank()}?.let{event(it)}
                 if(name.startsWith("RCM") && result.contains("NRC 11")) rcm35=true
                 if(name.startsWith("TCM") && !result.startsWith("DTC:"))retry31Needed=true
@@ -114,6 +117,7 @@ internal class TripEngine(
 
     suspend fun connected(exchange:suspend(String)->String, stop:()->Boolean) {
         journey32.resetLink()
+        evidence36.reset()
         connects++
         offSince = null
         parked=false
@@ -350,6 +354,7 @@ internal class TripEngine(
         event(reason)
         event(review.report())
         event(journey32.report())
+        evidence36.report().takeIf{it.isNotBlank()}?.let{event(it)}
         event(quality.report())
         event(exchangeStats(java.io.File(storage.dir,"elm.tsv")))
         event("TFT • температуру масла не выводим без проверки назначения DID и масштаба.")

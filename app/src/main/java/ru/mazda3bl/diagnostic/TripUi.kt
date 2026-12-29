@@ -163,6 +163,7 @@ internal fun RoadExports(message:String) {
             LaunchedEffect(dir) {
                 summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),conditionReport(dir),
                         exchangeStats(File(dir,"elm.tsv")),
+                        runCatching { archive36(dir) }.getOrDefault("Сводка связи недоступна"),
                         File(dir,"report.txt").useLines { rows -> rows.filter { it.contains("TCM TFT?") || it.contains("TCM GEAR?") || it.contains("PCM TFT?") || it.contains("PCM GEAR?") || it.contains("Расход на участках") }.take(8).joinToString("\n") }
                     ).filter { it.isNotBlank() }.joinToString("\n") }.getOrDefault("Нет сводки") }
             }

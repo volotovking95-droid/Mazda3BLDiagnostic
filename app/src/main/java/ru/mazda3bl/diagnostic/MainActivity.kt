@@ -591,7 +591,8 @@ private fun DiagnosticScreen(
         if (!connected || discovering || readingCodes || connecting) return
         discovering = true
         addressedResponses = emptyList()
-        if (identify) ids34=emptyMap() else if (extended) moduleResults = emptyMap()
+        if (identify) ids34=emptyMap()
+        if (extended) moduleResults = emptyMap()
         val original34=socket ?: run { discovering=false; return }
 
         var headerChanged = false
@@ -617,6 +618,11 @@ private fun DiagnosticScreen(
                     val address=id.toString(16).uppercase()
                     discoveryStatus="Идентификация • $name ($address)"
                     check(read34("ATSH$address").trim().equals("OK",true))
+                    if(extended){
+                        val detail=readModuleDetails(id){read34(it)}
+                        moduleResults=moduleResults+(name to detail)
+                        check(read34("ATSH$address").trim().equals("OK",true))
+                    }
                     val part=identify34(read34("22F187"),id,"F187")
                     val version=identify34(read34("22F189"),id,"F189")
                     ids34=ids34+("$name ($address)" to "Номер F187 • $part\nПО F189 • $version")
@@ -718,6 +724,7 @@ private fun DiagnosticScreen(
     }
 
     suspend fun runVehicleCheck() = codeOperation {
+        val evidence36=Evidence36()
         val session = socket
         val started = android.os.SystemClock.elapsedRealtime()
         val log = mutableListOf("Mazda 3 BL • 2010 • Z6 / FN4A-EL • ${BuildConfig.VERSION_NAME}",
@@ -730,7 +737,8 @@ private fun DiagnosticScreen(
         }
         suspend fun ask(cmd: String): String {
             check(connected && session === socket) { "Соединение прервано" }
-            return command(cmd)
+            val mark=android.os.SystemClock.elapsedRealtime()
+            return command(cmd).also { evidence36.add(cmd,android.os.SystemClock.elapsedRealtime()-mark,it) }
         }
         try {
             savedNotice = ""
@@ -782,6 +790,7 @@ private fun DiagnosticScreen(
             scanModules({ ask(it) }, { name,result ->
                 val id = moduleTargets[name]?.toString(16)?.uppercase().orEmpty()
                 log.add("$name $id • $result")
+                evidence36.module(name,result)
                 if (name in moduleTargets) moduleResults = moduleResults + (name to result)
             }, {
                 connected = false
@@ -796,6 +805,7 @@ private fun DiagnosticScreen(
             log.add(dtcMessage)
         } finally {
             log.add("Время: ${(android.os.SystemClock.elapsedRealtime()-started)/1000} с")
+            evidence36.report().takeIf{it.isNotBlank()}?.let{log.add(it)}
             checkReport = log.joinToString("\n")
             checkProgress = ""
         }
@@ -1279,7 +1289,8 @@ private fun DiagnosticScreen(
                                 moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}+"\n"+report34(ids34,notes34,adapterCheck)
                             textSaver.launch("Mazda-modules-${System.currentTimeMillis()}.txt")
                         },pendingText==null, ids34,notes34,adapterCheck,
-                        {scope.launch{scanStandardCanAddresses(identify=true)}})
+                        {scope.launch{scanStandardCanAddresses(identify=true)}},
+                        {scope.launch{scanStandardCanAddresses(extended=true,identify=true)}})
                     advice30(moduleResults.values.joinToString("\n")).takeIf{it.isNotBlank()}?.let{Text(it)}
                     if(connected)Text(discoveryStatus)
                     if(savedNotice.isNotBlank())Text(savedNotice)
