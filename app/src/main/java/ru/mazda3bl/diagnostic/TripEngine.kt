@@ -86,14 +86,24 @@ internal class TripEngine(
         if(modules) deferredScan=true
         if(modules && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0) {
             deferredScan=false
+            var rcm35=false
             var retry31Needed=false
             scanModules(ask,{name,result -> event("$name • $result")
                 journey32.module(name,result).takeIf{it.isNotBlank()}?.let{event(it)}
+                if(name.startsWith("RCM") && result.contains("NRC 11")) rcm35=true
                 if(name.startsWith("TCM") && !result.startsWith("DTC:"))retry31Needed=true
                 advice30(result).takeIf{it.isNotBlank()}?.let{event(it)}},{event("Сбой восстановления CAN")})
-            if(retry31Needed && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0){
+            if((retry31Needed || rcm35) && decodeHexResponse(ask("010D"),"41","0D").firstOrNull()==0){
                 try{
-                    if(ask("ATH1").trim()=="OK")event(retry31(ask))
+                    if(ask("ATH1").trim()=="OK"){
+                        if(rcm35 && ask("ATSH737").trim()=="OK"){
+                            val id=ask("22F187").uppercase().filterNot{it.isWhitespace()}
+                            event(if(Regex("^73F(?:[0-9A-F]{2}|10[0-9A-F]{2})?62F187[0-9A-F]+").containsMatchIn(id))
+                                "RCM • ответ на запрос номера детали, ошибки неизвестны"
+                                else "RCM • номер детали не подтверждён, ошибки неизвестны")
+                        }
+                        if(retry31Needed)event(retry31(ask))
+                    }
                 }finally{
                     val reset=ask("ATSH7DF")
                     if(ask("ATH0").trim()!="OK" || reset.trim()!="OK")throw IOException("CAN restore")
@@ -138,6 +148,7 @@ internal class TripEngine(
         val protocol30=ask("ATDP")
         event("Протокол: "+protocol30)
         var probe30=can33(ask("ATDPN"),protocol30)=="6"
+        var moving35=0
         var next30=clock()+30000L
         event("PID: "+supported.sorted().joinToString(" "){ "%02X".format(it) })
         if(!initialDone && !stop()) {
@@ -182,8 +193,8 @@ internal class TripEngine(
                 if(slowLink && index%5 in 1..2) requests.take(2) + requests.drop(2).filter { it=="10" || it=="5E" || it=="A4" }
                 else requests
             }
-            val requests24=if(!fastStart && !slowLink && index%10==3 && 0x11 in supported && "11" !in cycle) cycle+"11" else cycle
-            val requests25=if(!fastStart && !slowLink && index%3==0 && 0x49 in supported && "49" !in requests24)requests24+"49" else requests24
+            val requests24=cycle
+            val requests25=if(!fastStart && !slowLink && index%6==0 && 0x49 in supported && "49" !in requests24 && "49" !in requests24)requests24+"49" else requests24
             for(pid in requests25) {
                 if ((pid=="A4" && clock()<retryA4) || !retry.allowed(pid,clock())) continue
                 val b=decodeHexResponse(ask("01$pid"),"41",pid)
@@ -289,6 +300,20 @@ internal class TripEngine(
             if(deferredScan && stopped && !stop()) {
                 event("Отложенная проверка после 8 с стоянки")
                 diagnostics({ask(it)},true)
+            }
+            else if(probe30 && !deferredScan && !fastStart && !slowLink && now>=next30 &&
+                speed!=null && speed>=5 && rpm!=null && rpm>=500 && !stop()){
+                val did=if(moving35++%5==4)"1E1C" else "1E12"
+                next30=now+8000L
+                try {
+                    if(ask("ATSH7E0").trim()=="OK"){
+                        val hex=raw35(did,ask("22"+did))
+                        if(hex==null) next30=now+60000L
+                        else event("PCM $did • сырой ответ $hex • $speed км/ч • $rpm об/мин • передача по оценке ${gear ?: "—"} • назначение не подтверждено")
+                    } else probe30=false
+                } finally {
+                    if(ask("ATSH7DF").trim()!="OK") throw IOException("CAN header restore")
+                }
             }
             else if(probe30 && stopped && !slowLink && !fastStart && now>=next30 && !stop()){
                 next30=now+30000L

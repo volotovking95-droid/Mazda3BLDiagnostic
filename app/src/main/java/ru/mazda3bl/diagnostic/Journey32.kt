@@ -67,7 +67,7 @@ internal class Journey32 {
         appendLine("Двигатель • средняя сумма STFT и LTFT в замкнутом контуре (n=$n): "+
             if(n<10)"мало данных" else "%.1f %%".format(trim/n)+if(kotlin.math.abs(trim/n)>=10)" • сравните на прогретом моторе" else "")
         fun volts(u:Double?)=u?.let{"%.2f В".format(it)}?:"—"
-        appendLine("АКБ • минимум ниже 500 об/мин до запуска: ${volts(before)} • первый замер после нулевых оборотов при ≥500: ${volts(first)} • минимум при ≥500: ${volts(runningMin)}. Пик просадки мог быть пропущен.")
+        appendLine("АКБ • минимум при 0–499 об/мин: ${volts(before)} • первый замер после нулевых оборотов при ≥500: ${volts(first)} • минимум при ≥500: ${volts(runningMin)}. Пик просадки мог быть пропущен.")
         listOf("Прогрев на месте <70 °C","Стоянка ≥70 °C","Движение при любой температуре").forEachIndexed{i,label->
             appendLine("$label • "+if(ms[i]==0L)"нет парных данных" else "%.1f с • %.3f л • ".format(ms[i]/1000.0,liters[i])+
                 if(i==2)"%.2f км • %.2f л/100 км".format(km,100*liters[i]/km) else "%.2f л/ч".format(liters[i]*3600000/ms[i]))

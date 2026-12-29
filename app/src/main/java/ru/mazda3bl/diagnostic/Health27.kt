@@ -65,7 +65,7 @@ internal class Health27 {
             cranking=minOf(cranking ?: u,u)
         if(r>=500 && off>=0){
             if(t-off<=8000 && s==0.0 && preTemp in -40.0..30.0)
-                start="Пуск при ОЖ %.0f °C • до пуска %s В, минимум при прокрутке %s В".format(preTemp,fmt(before),fmt(cranking))
+                start="Пуск при ОЖ %.0f °C • последний замер при 0 об/мин %s В, минимум при 1–499 об/мин %s В".format(preTemp,fmt(before),fmt(cranking))
             off=-1
         }
         if(r>=500 && u!=null)voltage.add(u)

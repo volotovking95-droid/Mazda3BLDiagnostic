@@ -20,3 +20,9 @@ internal suspend fun retry31(ask:suspend(String)->String):String {
     return if(result.isEmpty())"PCM • нет подтверждённых DID"
         else "АКПП через PCM 7E8 • "+result.joinToString()+" • назначение данных не подтверждено"
 }
+
+internal fun raw35(did:String,reply:String):String? {
+    val size=when(did){"1E12"->2;"1E1C"->4;else->return null}
+    val raw=reply.trim().uppercase().replace(" ","")
+    return raw.takeLast(size).takeIf { Regex("62"+did+"[0-9A-F]{$size}").matches(raw) }
+}

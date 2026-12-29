@@ -4,6 +4,7 @@ import java.io.File
 
 /** A start requires adjacent samples, including a stationary zero and two running readings. */
 internal class StartWindow {
+    private val recent35 = mutableListOf<Pair<Long,Double>>()
     private var zero = -1L
     private var previous = -1L
     private var rise = -1L
@@ -20,6 +21,7 @@ internal class StartWindow {
 
     fun reset() {
         zero = -1
+        recent35.clear()
         previous = -1
         rise = -1
         before = null
@@ -38,16 +40,20 @@ internal class StartWindow {
         val voltage = v["ecuVoltage"]?.takeIf { it.isFinite() && it > 0 }
         val adapter = v["adapterVoltage"]?.takeIf { it.isFinite() && it > 0 }
         if (rpm == 0.0) {
-            if (adapter != null) {
+            recent35.removeAll { t-it.first > 3000 }
+            if (voltage != null) recent35.add(t to voltage)
+            if (adapter != null && adapter < 13.5) {
                 adapterBefore = adapter
                 adapterTime = t
             } else if (t-adapterTime > 1500) adapterBefore = null
             adapterLow = null
             zero = t
-            before = voltage
+            val drop = recent35.indexOfLast { it.second >= (voltage ?: 100.0)+0.8 }
+            before = recent35.getOrNull(drop)?.second ?: voltage
             rise = -1
-            low = null
-            samples = 0
+            val sag = if(drop>=0) recent35.drop(drop+1) else emptyList()
+            low = sag.minOfOrNull { it.second }
+            samples = sag.size
             return
         }
         if (zero < 0 || t-zero > 30000) { reset(); return }
@@ -61,10 +67,11 @@ internal class StartWindow {
         captured++
         latest = buildList<String> {
             add("Запуск • от последнего нуля до ≥500 об/мин ≈ %.2f с".format((rise-zero)/1000.0))
-            before?.let { add("До запуска по ЭБУ %.2f В".format(it)) }
-            adapterBefore?.let { add("До запуска по ELM %.2f В".format(it)) }
+            before?.let { add("ЭБУ до просадки или последний замер при 0 об/мин %.2f В".format(it)) }
+            adapterBefore?.let { add("ELM при нулевых оборотах %.2f В".format(it)) }
             adapterLow?.let { add("Минимум по ELM в окне запуска %.2f В".format(it)) }
-            low?.let { add("Минимум ЭБУ в окне запуска %.2f В ($samples зам.)".format(it)) }
+            low?.let { add("Минимум ЭБУ в окне запуска с учётом просадки при 0 об/мин %.2f В ($samples зам.)".format(it)) }
+            if(samples>0 && before!=null && low!=null && before!!>low!!) add("Наблюдаемое падение %.2f В".format(before!!-low!!))
             add("ELM может пропустить просадку напряжения")
         }.joinToString("\n")
         reset()
