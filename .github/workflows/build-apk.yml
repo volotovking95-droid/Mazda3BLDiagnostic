@@ -287,7 +287,10 @@ jobs:
           assert 'Сохранить отметку' not in screen()
           choose('5')
           choose('Сохранить отметку')
-          assert any('режим 5 •' in k for k in screen())
+          items=screen()
+          saved=sp.check_output(['adb','exec-out','run-as','ru.mazda3bl.diagnostic','cat','shared_prefs/lockHistory39.xml']).decode()
+          assert 'режим 5' in saved, saved
+          assert any('режим 5' in k for k in items), list(items)[:35]
           PY
       - uses: actions/upload-artifact@v4
         with:

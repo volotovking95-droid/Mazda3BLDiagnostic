@@ -22,6 +22,10 @@ internal fun Locks29(blocked:Boolean){
     Card(Modifier.fillMaxWidth()){
         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Автозапирание • АКПП",style=MaterialTheme.typography.titleMedium)
+            if(last.isNotEmpty()){
+                Text("Ваша последняя отметка на телефоне • $last. Состояние BCM не считывалось.")
+                TextButton(onClick={last="";prefs.edit().remove("last").apply()}){Text("Удалить отметку")}
+            }
             Text("Mazda 3 2010, США, стр. 3-37 и 3-38. Для других рынков сверьте руководство машины. Нужна клавиша LOCK/UNLOCK на водительской двери.")
             Box {
                 OutlinedButton(onClick={menu=true},modifier=Modifier.fillMaxWidth()){
@@ -39,10 +43,7 @@ internal fun Locks29(blocked:Boolean){
                 if(blocked)Text("Нужна стоянка. Выйдите из демо, завершите запись и опрос. При подключении нужна подтверждённая нулевая скорость.")
                 Text("Режим 1 отключает автозапирание. Для возврата к прежнему режиму повторите процедуру с его номером.")
             }
-            if(last.isNotEmpty()){
-                Text("Ваша последняя отметка на телефоне • $last. Состояние BCM не считывалось.")
-                TextButton(onClick={last="";prefs.edit().remove("last").apply()}){Text("Удалить отметку")}
-            }
+
         }
     }
     if(step>0 && !blocked && choice in 1..5){
