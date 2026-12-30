@@ -30,11 +30,12 @@ internal class Pair37 {
         if(t!=at){speed=null;rpm=null;at=t;source.copyInto(cycleSource)}
         if(k=="rpm")rpm=v.takeIf{it in 0.0..16383.75} else speed=v.takeIf{it in 0.0..255.0}
     }
+    fun fresh41(t:Long)=speed!=null && rpm!=null && t-at in 0L..2000L &&
+        (!traced || cycleSource.all{it>=0 && it<=at && t-it in 0L..2000L})
     fun capture(i:Int,t:Long,hex:String){
         val s=speed
         val r=rpm
-        val expired=traced && cycleSource.any{it<0 || it>at || t-it !in 0L..2000L}
-        if(expired || s==null || r==null || t-at !in 0L..2000L){stale[i]++;return}
+        if(s==null || r==null || !fresh41(t)){stale[i]++;return}
         seen[i]++
         if(s>0)moving[i]++
         val c=temp?.takeIf{t-heat in 0L..5000L}?.toInt()
@@ -55,21 +56,37 @@ internal class Pair37 {
 internal fun replay37(dir:File,e:Evidence36){
     File(dir,"samples.csv").bufferedReader().use{csv->
         var line=csv.readLine()
-        File(dir,"elm.tsv").forEachLine { row->
-            if(!row.contains("\t010C\t") && !row.contains("\t010D\t") && !row.contains("\tAT") && !row.contains("\t19") && !row.contains("\t22") && !row.endsWith("IO_ERROR"))return@forEachLine
-            val p=row.split('\t',limit=5)
-            if(p.size!=5)return@forEachLine
-            val t=p[1].toLongOrNull() ?: return@forEachLine
+        val row=mutableMapOf<String,Double>()
+        var stamp=-1L
+        fun flush(){
+            if(row.isNotEmpty())e.sample(stamp,row)
+            row.clear()
+        }
+        fun advance(limit:Long){
             while(true){
                 val record=line ?: break
                 val fields=record.split(',',limit=4)
                 val time=fields.getOrNull(1)?.toLongOrNull()
-                if(time!=null && (time>t || (time==t && (p[2]=="010C" || p[2]=="010D"))))break
-                if(time!=null && fields.size==4)fields[3].toDoubleOrNull()?.let{e.pairs.sample(time,fields[2],it)}
+                if(time!=null && time>limit)break
+                if(time!=null && time>=0 && fields.size==4){
+                    if(stamp!=time)flush()
+                    stamp=time
+                    fields[3].toDoubleOrNull()?.takeIf{it.isFinite()}?.let{row[fields[2]]=it}
+                }
                 line=csv.readLine()
             }
-            e.add(p[2],p[3].toLongOrNull() ?: return@forEachLine,p[4],t)
+            flush()
         }
+        File(dir,"elm.tsv").forEachLine { record->
+            val p=record.split('\t',limit=5)
+            if(p.size!=5)return@forEachLine
+            val cmd=p[2]
+            if(cmd!="010C" && cmd!="010D" && !cmd.startsWith("AT") && !cmd.startsWith("22") && cmd!="1901FF" && p[4]!="IO_ERROR")return@forEachLine
+            val t=p[1].toLongOrNull() ?: return@forEachLine
+            advance(if(cmd=="010C" || cmd=="010D")t-1 else t)
+            e.add(cmd,p[3].toLongOrNull() ?: return@forEachLine,p[4].replace(" | ","\n"),t)
+        }
+        advance(Long.MAX_VALUE)
     }
 }
 

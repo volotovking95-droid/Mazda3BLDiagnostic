@@ -3,6 +3,9 @@ package ru.mazda3bl.diagnostic
 import android.app.*
 import android.content.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import java.io.File
 import kotlinx.coroutines.*
@@ -50,6 +53,22 @@ internal fun DraftPrompt31(c:Context,active:Boolean){
     if(active)return
     var round by remember{mutableIntStateOf(0)}
     val dir=remember(round){pending31(draft31(c))} ?: return
+    var brief by remember(dir){mutableStateOf("")}
+    LaunchedEffect(dir){
+        brief=withContext(Dispatchers.IO){
+            runCatching {
+                val file=File(dir,"report.txt")
+                java.io.RandomAccessFile(file,"r").use { f->
+                    val n=minOf(f.length(),32768L).toInt()
+                    f.seek(f.length()-n)
+                    val bytes=ByteArray(n)
+                    f.readFully(bytes)
+                    String(bytes,Charsets.UTF_8).substringAfterLast("Итог 41 • ","")
+                        .substringBefore("АКПП • 1E12").replace(Regex("""\[\+\d+ мс] """),"").trim().take(640)
+                }
+            }.getOrDefault("")
+        }
+    }
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
@@ -72,8 +91,8 @@ internal fun DraftPrompt31(c:Context,active:Boolean){
             busy->"Обработка…"
             error.isNotEmpty()->error
             File(dir,"recording").exists()->"Запись прервалась. Данные могут быть неполными."
-            else->"Запись завершена. При отказе временные данные будут удалены."
-        })},
+            else->brief+"\nПри отказе временные данные будут удалены."
+        },modifier=Modifier.verticalScroll(rememberScrollState()))},
         confirmButton={TextButton(enabled=!busy,onClick={choose(true)}){Text("Сохранить")}},
         dismissButton={TextButton(enabled=!busy,onClick={choose(false)}){Text("Не сохранять")}})
 }

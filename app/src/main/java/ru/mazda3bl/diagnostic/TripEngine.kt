@@ -15,6 +15,10 @@ internal class TripEngine(
     private val quality=CycleQuality()
     private val review = TripReview()
     private val evidence36=Evidence36()
+    fun restore41(file:java.io.File){
+        file.useLines{journey32.restore(it)}
+        file.useLines{evidence36.history.restore(it)}
+    }
     private val incidents=Incident25(java.io.File(storage.dir.parentFile,"events-"+storage.dir.name+".csv")){event(it)}
     private var ranges25=""
     private var uiAt27=-100L
@@ -107,7 +111,15 @@ internal class TripEngine(
                                 "RCM • ответ на запрос номера детали, ошибки неизвестны"
                                 else "RCM • номер детали не подтверждён, ошибки неизвестны")
                         }
-                        if(retry31Needed)event(retry31(ask))
+                        if(retry31Needed){
+                            event(retry31(ask))
+                            if(ask("ATSH7DF").trim()!="OK" || ask("ATH0").trim()!="OK")throw IOException("CAN restore")
+                            if(decodeHexResponse(ask("010D"),"41","0D")==listOf(0) &&
+                                ask("ATH1").trim()=="OK" && ask("ATSH7E1").trim()=="OK"){
+                                val part=identify34(ask("22F187"),0x7E1,"F187")
+                                event("TCM • F187 • $part • отдельный запрос идентификатора, число DTC неизвестно")
+                            }
+                        }
                     }
                 }finally{
                     val reset=ask("ATSH7DF")
@@ -199,7 +211,9 @@ internal class TripEngine(
                 if(slowLink && index%5 in 1..2) requests.take(2) + requests.drop(2).filter { it=="10" || it=="5E" || it=="A4" }
                 else requests
             }
-            val requests24=cycle
+            val requests24=if(!fastStart && 0x42 in supported && "42" !in cycle &&
+                evidence36.power.due(start,slowLink) && retry.allowed("42",start))
+                cycle.take(2)+"42"+cycle.drop(2) else cycle
             val requests25=if(!fastStart && !slowLink && index%6==0 && 0x49 in supported && "49" !in requests24)requests24+"49" else requests24
             for(pid in requests25) {
                 if(stop()) return
@@ -276,8 +290,7 @@ internal class TripEngine(
                 if (settled>=3 || (speed ?: 0.0)>0) fastStart=false
             }
             quality.add(rpm,speed,now-start)
-            fresh.forEach{(key,value)->evidence36.pairs.sample(now,key,value)}
-            evidence36.road.sample(now,fresh)?.let { event(it) }
+            evidence36.sample(now,fresh)
             storage.sample(now,fresh)
             fresh["coolant"]?.let{peak25=maxOf(peak25 ?: it,it)}
             fresh["confirmedCount"]?.let{dtc25=maxOf(dtc25 ?: 0,it.toInt())}
@@ -357,6 +370,8 @@ internal class TripEngine(
     }
     fun summary(reason:String) {
         event(reason)
+        event("Итог 41 • "+widget25().replace("\n"," • ")+" • соединений $connects, ошибок обмена $failures")
+        event(evidence36.overview())
         event(review.report())
         event(journey32.report())
         evidence36.report().takeIf{it.isNotBlank()}?.let{event(it)}

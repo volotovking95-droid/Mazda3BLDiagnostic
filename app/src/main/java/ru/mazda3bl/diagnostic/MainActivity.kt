@@ -637,8 +637,8 @@ private fun DiagnosticScreen(
                         moduleResults=moduleResults+(name to detail)
                         check(read34("ATSH$address").trim().equals("OK",true))
                     }
-                    val part=identify34(read34("22F187"),id,"F187")
-                    val version=identify34(read34("22F189"),id,"F189")
+                    val part=if(id==0x726)bcmId41("F187"){read34(it)} else identify34(read34("22F187"),id,"F187")
+                    val version=if(id==0x726)bcmId41("F189"){read34(it)} else identify34(read34("22F189"),id,"F189")
                     ids34=ids34+("$name ($address)" to "Номер F187 • $part\nПО F189 • $version")
                     check(read34("ATSH7DF").trim().equals("OK",true))
                     check(read34("ATH0").trim().equals("OK",true))
@@ -1318,10 +1318,10 @@ private fun DiagnosticScreen(
                 } }
             } else if(selectedTab==6){
                 item { Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                    if(connected && !demoMode) Text(lockCheck40(moduleResults,ids34))
+                    if(connected && !demoMode) Text(bcm41(moduleResults,ids34))
                     Options28(connected && !demoMode,demoMode || (connected && speed.toDoubleOrNull()!=0.0) || road.active,connecting || discovering || readingCodes,moduleResults,
                         {selectedTab=1},{scope.launch{scanStandardCanAddresses(true)}},{
-                            pendingText="Mazda 3 BL • ответы блоков, не резервная копия конфигурации\n"+evidence28(moduleResults)+"\n"+
+                            pendingText="Mazda 3 BL • ответы блоков, не резервная копия конфигурации\n"+bcm41(moduleResults,ids34)+"\n"+evidence28(moduleResults)+"\n"+
                                 moduleResults.entries.joinToString("\n"){it.key+" • "+it.value}+"\n"+report34(ids34,notes34,adapterCheck)+"\n"+matrix37(ids34,notes34)+"\n"+priorities37(moduleResults)
                             textSaver.launch("Mazda-modules-${System.currentTimeMillis()}.txt")
                         },pendingText==null, ids34,notes34,adapterCheck,

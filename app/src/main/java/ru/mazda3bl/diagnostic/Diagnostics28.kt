@@ -78,7 +78,7 @@ internal fun Options28(online:Boolean,blocked:Boolean,busy:Boolean,results:Map<S
             if(online && (results.isNotEmpty() || ids.isNotEmpty() || notes.isNotEmpty() || adapter.isNotBlank())){
                 if(results.isNotEmpty())Text(priorities37(results))
                 results.forEach{(key,value)->Text("$key • $value",style=MaterialTheme.typography.bodySmall)}
-                OutlinedButton(enabled=canExport && !busy,onClick=export){Text("Сохранить отчёт для подбора настроек")}
+                OutlinedButton(enabled=canExport && !busy,onClick=export){Text("Сохранить паспорт BCM и отчёт блоков")}
             }
         }
     }

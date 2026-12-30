@@ -59,6 +59,7 @@ internal class Journey32 {
     }
     fun restore(lines:Sequence<String>){
         lines.forEach { line ->
+            if(!line.startsWith("[+") || !line.contains("] DTC32 "))return@forEach
             val parts=line.substringAfter("DTC32 ","").split(" ")
             if(parts.size>=2)history[parts[0]]=parts[1]
         }

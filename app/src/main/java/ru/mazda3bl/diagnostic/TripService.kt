@@ -61,10 +61,9 @@ class TripService : Service() {
             recorder.pauseMs=getSharedPreferences("road_tools",0).getInt("pause",0).coerceIn(0,400).toLong()
             engine=recorder
             runCatching {
-                filesDir.walkTopDown().maxDepth(5).onEnter{it!=root31}
-                    .filter{it.name=="report.txt" && it.parentFile?.name?.startsWith("trip_")==true}
-                    .sortedByDescending{it.parentFile?.name}.take(20).toList().asReversed()
-                    .forEach{file->file.useLines{lines->recorder.journey32.restore(lines)}}
+                prior41(File(noBackupFilesDir,"road"),files.dir).forEach { old ->
+                    runCatching { recorder.restore41(File(old,"report.txt")) }
+                }
             }
             val adapter=checkNotNull(getSystemService(BluetoothManager::class.java).adapter)
             val device=adapter.getRemoteDevice(address)

@@ -43,6 +43,7 @@ internal fun RecordingConsole(state: TripState, brightness:Float, tank:Int) {
                     modifier=Modifier.fillMaxWidth().height(390.dp))
                 Speak25(v)
                 Text(if(v["motionGear"]!=null) "≈ Передача рассчитана по оборотам и скорости для движения вперёд" else if(state.gear!=null) "≈ Передача по PID A4" else "Передача неизвестна")
+                Text("Напряжение ЭБУ • "+(v["ecuVoltage"]?.let{"%.2f В".format(it)} ?: "—"))
                 Text("ОЖ: ${v["coolant"]?.toInt() ?: "—"} °C   •   ELM: ${v["adapterVoltage"] ?: "—"} В")
             }
         }
@@ -161,9 +162,9 @@ internal fun RoadExports(message:String) {
             }
             var summary by remember(dir) { mutableStateOf("Читаю данные…") }
             LaunchedEffect(dir) {
-                summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),conditionReport(dir),
+                summary=withContext(Dispatchers.IO) { runCatching { listOf(TripArchive.overview(dir),
                         exchangeStats(File(dir,"elm.tsv")),
-                        runCatching { archive36(dir) }.getOrDefault("Сводка связи недоступна"),
+                        runCatching { archive36(dir) }.getOrDefault("Сводка связи недоступна"),conditionReport(dir),
                         File(dir,"report.txt").useLines { rows -> rows.filter { it.contains("TCM TFT?") || it.contains("TCM GEAR?") || it.contains("PCM TFT?") || it.contains("PCM GEAR?") || it.contains("Расход на участках") }.take(8).joinToString("\n") }
                     ).filter { it.isNotBlank() }.joinToString("\n") }.getOrDefault("Нет сводки") }
             }

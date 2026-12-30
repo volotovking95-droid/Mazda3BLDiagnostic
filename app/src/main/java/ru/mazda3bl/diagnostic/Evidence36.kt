@@ -18,9 +18,20 @@ internal class Evidence36 {
     private val status=Regex("""\bU0164(?:-[0-9A-F]{2})?\s*\[([0-9A-F]{2})]""")
     private val valid=Regex("[0-9A-F]+")
     val road=Road40()
+    val power=Power41()
+    val transmission=Transmission41()
+    val history=History41()
+    fun sample(t:Long,row:Map<String,Double>){
+        row.forEach{(key,value)->pairs.sample(t,key,value)}
+        power.sample(t,row)
+        transmission.sample(t,row)
+        road.sample(t,row)
+    }
+    fun overview()=listOf(history.report(),power.report(),transmission.report()).joinToString("\n")
     val pairs=Pair37()
-    fun reset(){target="";pairs.reset();road.reset()}
+    fun reset(){target="";pairs.reset();road.reset();power.reset();transmission.reset()}
     fun module(name:String,result:String){
+        history.module(name,result)
         if(name.substringBefore(" ")!="IC")return
         val code=status.find(result)?.groupValues?.get(1)
         if(code!=null)climate=code
@@ -54,7 +65,11 @@ internal class Evidence36 {
         val raw=reply.uppercase().filterNot{it.isWhitespace()}.removePrefix(if(index==0)"7E804" else "7E805")
         if(raw.length!=prefix.length+n || !raw.startsWith(prefix) || !valid.matches(raw)){rejected++;return}
         if(time>=0)pairs.capture(index,time,raw.takeLast(n))
-        road.capture(index,time,raw.takeLast(n).toInt(16))
+        if(index==1 || pairs.fresh41(time)){
+            val x=raw.takeLast(n).toInt(16)
+            road.capture(index,time,x)
+            transmission.capture(index,time,x)
+        }else transmission.capture(index,time,-1)
         count[index]++
         if(values[index].size<8)values[index].add(raw.takeLast(n))
     }
@@ -81,10 +96,20 @@ internal class Evidence36 {
 internal fun archive36(dir:File):String {
     val e=Evidence36()
     replay37(dir,e)
-    var ic=false
-    File(dir,"report.txt").forEachLine { line->
-        if(line.startsWith("[+"))ic=line.contains(" мс] IC • DTC:")
-        if(ic)e.module("IC",line.substringAfter("IC • "))
+    prior41(dir.parentFile,dir).forEach { old ->
+        runCatching { File(old,"report.txt").useLines{e.history.restore(it)} }
     }
-    return e.report()
+    val lines=mutableListOf<String>()
+    fun finish(){
+        if(lines.isNotEmpty())e.module("IC",lines.joinToString("\n"))
+        lines.clear()
+    }
+    File(dir,"report.txt").forEachLine { line->
+        if(line.startsWith("[+")){
+            finish()
+            if(line.contains(" мс] IC • DTC:"))lines.add(line.substringAfter("IC • "))
+        }else if(lines.isNotEmpty() && lines.size<260)lines.add(line)
+    }
+    finish()
+    return e.overview()+"\n"+e.report()
 }
